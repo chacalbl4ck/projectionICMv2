@@ -2,6 +2,22 @@
  * Estilo de chaves em blockquote
  *********************************************/
 
+/* Canvas fixo do Reveal (1920x1080) — usa px proporcionais ao stage para manter escala idêntica na prévia (iframe) e no telão */
+.reveal,
+.reveal .slides {
+  font-size: 76.8px;
+}
+
+.reveal h1 {
+  font-size: 192px;
+}
+
+.reveal h2,
+.reveal h2 .yellow,
+.reveal h3 {
+  font-size: 76.8px;
+}
+
 .reveal blockquote {
   display: inline-block;
   position: relative;
@@ -23,7 +39,7 @@ blockquote.chaves-bis:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-bis.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -39,14 +55,14 @@ blockquote.chaves-bis-small:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-bis-small.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
 }
 blockquote.chave-bis-no-final,
 blockquote.chaves-bis-no-final {
-  margin: 0 10vw 0 0;
+  margin: 0 192px 0 0;
 }
 blockquote.chave-bis-no-final:after,
 blockquote.chaves-bis-no-final:after {
@@ -55,7 +71,7 @@ blockquote.chaves-bis-no-final:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-bis-no-final.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -71,7 +87,7 @@ blockquote.chaves-2x:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-2x.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -87,7 +103,7 @@ blockquote.chaves-3x:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-3x.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -103,7 +119,7 @@ blockquote.chaves-4x:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-4x.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -119,7 +135,7 @@ blockquote.chaves-5x:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-5x.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -135,7 +151,7 @@ blockquote.chaves-6x:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-6x.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -151,7 +167,7 @@ blockquote.chaves-2x-small:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-2x-small.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -168,7 +184,7 @@ blockquote.chaves-3x-small:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-3x-small.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -184,7 +200,7 @@ blockquote.chaves-4x-small:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-4x-small.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -200,7 +216,7 @@ blockquote.chaves-5x-small:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-5x-small.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -216,7 +232,7 @@ blockquote.chaves-6x-small:after {
     left: 100%; 
     top: 0; 
     bottom: 0; 
-    width: 20vw;
+    width: 384px;
     background-image: url('../imagens/chaves-6x-small.png');
     background-repeat: no-repeat;
     background-size: auto 100%;
@@ -379,8 +395,10 @@ font-family: 'icmlogo' !important;
 
 html.scriptures p{
   color: #FFFFFF;
-  width: 100vw;
+  width: 94%;
+  max-width: 1800px;
   margin: 0 auto;
+  line-height: 1.3;
 }
 
 .scripturetitle{
@@ -403,23 +421,23 @@ html.scriptures p{
 
 .warning-logo{
   width: 100%;
-  height: 10vh;
+  height: 108px;
   text-align: center !important;
   background-color: #FFFFFF;
 }
 
 .warning-logo i{
-  font-size: 11vw;
+  font-size: 211px;
   display: block;
 }
 
 .warning-body{
   display: table-cell;
   vertical-align: middle !important;
-  margin-top: 5vh !important;
+  margin-top: 54px !important;
   text-align: center !important;
-  height: 85vh;
-  width: 98vw;
+  height: 918px;
+  width: 1880px;
   background-color: white; 
   color: #9a3132;       
   -webkit-box-shadow: 22px 22px 0px -2px rgba(154,49,50,1);
@@ -429,12 +447,12 @@ html.scriptures p{
   word-wrap: break-word;
   overflow-wrap: break-word;
   line-height: 1.4;
-  padding: 3vh 3vw;
+  padding: 32px 58px;
 }
 
 .warning-table{
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 1080px;
 }
 
 .warning-table td{
@@ -445,9 +463,9 @@ html.scriptures p{
 #fancypart{
   float: right;
   width: 100%;
-  height: 0vh;
-  border-bottom: 10vh solid white;
-  border-left: 10vh solid #9a3132;
+  height: 0;
+  border-bottom: 108px solid white;
+  border-left: 108px solid #9a3132;
 }
 
 /* ==========================================================================

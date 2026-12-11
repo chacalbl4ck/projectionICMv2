@@ -20,87 +20,67 @@
     </div> 
   </div> 
 
-  <nav class="navbar navbar-expand-md navbar-dark bg-dark justify-content-between">
-    <a class="navbar-brand font-weight-bold" href="#" data-lang-str="navbrand">Projeção ICM</a>
-    
-    <ul class="navbar-nav mr-2">
-      <li class="nav-item">
-        <button id="btnAbrirConf" class="btn btn-dark" title="Configurações"><i class="fas fa-wrench"></i></button>
-      </li>
-      <li class="nav-item">
-        <button id="btnCreateWarn" class="btn btn-dark" title="Criar aviso" data-lang-str="btn_create_warning"><i class="fas fa-exclamation-triangle"></i></button>
-      </li>
-      <li class="nav-item dropdown">
-        <a class="nav-link dropdown-toggle" href="#" id="dropdown_init" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" data-lang-str="import_export">Importar/Exportar</a>
-        <div class="dropdown-menu" aria-labelledby="dropdown_init">
-          <button id="linkFile" class="dropdown-item text-primary" title="Salva direto no disco (Apenas Chrome/Edge)"><i class="fas fa-link"></i> Vincular data.json (Auto-Save)</button>
-          <div class="dropdown-divider"></div>
-          <button id="import" class="dropdown-item" data-lang-str="btn_menu_import"><i class="fas fa-upload"></i> Importar Acervo de Louvores...</button>
-          <button id="export" class="dropdown-item" data-lang-str="btn_menu_export"><i class="fas fa-download"></i> Exportar Acervo Atual...</button>
-          <div class="dropdown-divider"></div>
-          <button id="btnRestaurarPadrao" class="dropdown-item text-warning" title="Restaura a coletânea original do sistema"><i class="fas fa-undo"></i> Restaurar Coletânea Padrão</button>
-        </div>
-      </li>
-      <li class="nav-item">
-        <button id="btnAbout" class="btn btn-dark" title="Sobre" data-lang-str="btn_about"><i class="fas fa-info"></i></button>
-      </li>
-    </ul>
+  <nav class="navbar navbar-expand-md navbar-dark bg-dark justify-content-center flex-wrap py-2" style="gap: 8px;">
+    <div class="d-flex align-items-center justify-content-center flex-wrap" style="gap: 8px; width: 100%;">
+      <a class="navbar-brand font-weight-bold mr-2" href="#" data-lang-str="navbrand">Projeção ICM</a>
+      
+      <ul class="navbar-nav flex-row align-items-center" style="gap: 4px;">
+        <li class="nav-item">
+          <button id="btnAbrirConf" class="btn btn-dark" title="Configurações"><i class="fas fa-wrench"></i></button>
+        </li>
+        <li class="nav-item">
+          <button id="btnCreateWarn" class="btn btn-dark" title="Criar aviso" data-lang-str="btn_create_warning"><i class="fas fa-exclamation-triangle"></i></button>
+        </li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" href="#" id="dropdown_init" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" data-lang-str="import_export">Importar/Exportar</a>
+          <div class="dropdown-menu" aria-labelledby="dropdown_init">
+            <button id="linkFile" class="dropdown-item text-primary" title="Salva direto no disco (Apenas Chrome/Edge)"><i class="fas fa-link"></i> Vincular data.json (Auto-Save)</button>
+            <div class="dropdown-divider"></div>
+            <button id="import" class="dropdown-item" data-lang-str="btn_menu_import"><i class="fas fa-upload"></i> Importar Acervo de Louvores...</button>
+            <button id="export" class="dropdown-item" data-lang-str="btn_menu_export"><i class="fas fa-download"></i> Exportar Acervo Atual...</button>
+            <div class="dropdown-divider"></div>
+            <button id="btnRestaurarPadrao" class="dropdown-item text-warning" title="Restaura a coletânea original do sistema"><i class="fas fa-undo"></i> Restaurar Coletânea Padrão</button>
+          </div>
+        </li>
+        <li class="nav-item">
+          <button id="btnAbout" class="btn btn-dark" title="Sobre" data-lang-str="btn_about"><i class="fas fa-info"></i></button>
+        </li>
+      </ul>
 
-    <!-- Controles de Culto em Tempo Real (Blackout, Freeze & Contagem Pré-Culto) -->
-    <div class="d-flex align-items-center mx-auto">
-      <div class="btn-group mr-2" role="group" aria-label="Controles de Culto">
-        <button id="btnBlackout" type="button" class="btn btn-outline-danger btn-sm font-weight-bold" title="Blackout - Apaga o telão instantaneamente sem mudar o slide">
-          <i class="fas fa-eye-slash"></i> Blackout
-        </button>
-        <button id="btnFreeze" type="button" class="btn btn-outline-info btn-sm font-weight-bold" title="Congelar - Trava o telão no slide atual enquanto prepara o próximo na lista">
-          <i class="fas fa-snowflake"></i> Congelar
-        </button>
-        <button id="btnCountdown" type="button" class="btn btn-outline-warning btn-sm font-weight-bold" title="Contagem Regressiva - Exibe cronômetro pré-culto no telão">
-          <i class="fas fa-stopwatch"></i> Contagem <span id="countdownNavBadge" class="badge badge-warning text-dark ml-1" style="display: none;">00:00</span>
-        </button>
+      <!-- Indicadores de status centralizados -->
+      <div class="d-flex align-items-center justify-content-center flex-wrap" style="gap: 6px;">
+        <span id="telaoStatusBadge" class="badge badge-secondary py-1 px-2" title="Status da conexão com o Telão via BroadcastChannel">
+          <i class="fas fa-circle text-muted mr-1" id="telaoStatusIcon"></i><span id="telaoStatusText">Telão Desconectado</span>
+        </span>
+
+        <span id="fileHandleStatus" class="badge badge-secondary py-1 px-2" title="Status de vinculação do data.json">
+          <i class="fas fa-unlink text-muted mr-1" id="fileHandleIcon"></i><span id="fileHandleText">data.json não vinculado</span>
+        </span>
+
+        <span id="autoFoldersBadge" class="badge badge-secondary py-1 px-2" style="cursor: pointer;" title="Status das pastas locais Vídeos e Imagens. Clique para sincronizar a pasta do software.">
+          <i class="fas fa-folder mr-1 text-muted" id="autoFoldersIcon"></i><span id="autoFoldersText">Pastas: Desconectadas</span>
+        </span>
+
+        <span id="statusSalvar" class="badge badge-success py-1 px-2" title="Status de salvamento das alterações">
+          <i class="fas fa-check-circle mr-1" id="statusSalvarIcon"></i><span id="statusSalvarText">Salvo</span>
+        </span>
       </div>
 
-      <span id="alertBlackoutActive" class="badge badge-danger p-2 mr-2 animate-pulse" style="display: none;">
-        <i class="fas fa-eye-slash"></i> TELÃO APAGADO
-      </span>
-      <span id="alertFreezeActive" class="badge badge-info p-2 mr-2 animate-pulse" style="display: none;">
-        <i class="fas fa-snowflake"></i> TELÃO CONGELADO
-      </span>
-      <span id="alertCountdownActive" class="badge badge-warning text-dark p-2 mr-2 animate-pulse" style="display: none; cursor: pointer;" title="Clique para abrir opções da contagem regressiva">
-        <i class="fas fa-stopwatch"></i> CONTAGEM: <span id="alertCountdownTimer">00:00</span>
-      </span>
-      
-      <span id="telaoStatusBadge" class="badge badge-secondary py-1 px-2 mr-2" title="Status da conexão com o Telão via BroadcastChannel">
-        <i class="fas fa-circle text-muted mr-1" id="telaoStatusIcon"></i><span id="telaoStatusText">Telão Desconectado</span>
-      </span>
-
-      <span id="fileHandleStatus" class="badge badge-secondary py-1 px-2 mr-2" title="Status de vinculação do data.json">
-        <i class="fas fa-unlink text-muted mr-1" id="fileHandleIcon"></i><span id="fileHandleText">data.json não vinculado</span>
-      </span>
-
-      <span id="autoFoldersBadge" class="badge badge-secondary py-1 px-2 mr-2" style="cursor: pointer;" title="Status das pastas locais Vídeos e Imagens. Clique para sincronizar a pasta do software.">
-        <i class="fas fa-folder mr-1 text-muted" id="autoFoldersIcon"></i><span id="autoFoldersText">Pastas: Desconectadas</span>
-      </span>
-
-      <span id="statusSalvar" class="badge badge-success py-1 px-2" title="Status de salvamento das alterações">
-        <i class="fas fa-check-circle mr-1" id="statusSalvarIcon"></i><span id="statusSalvarText">Salvo</span>
-      </span>
+      <ul class="navbar-nav flex-row align-items-center" style="gap: 4px;">
+        <li class="nav-item">
+          <button id="btnLaunchView" class="btn btn-primary font-weight-bold" title="Abrir tela de projeção (Telão)"><i class="fas fa-tv"></i> Abrir Telão</button>
+        </li>
+        <li class="nav-item">
+          <button id="btnLaunchObs" class="btn btn-outline-info font-weight-bold" title="Abrir saída transparente para OBS Studio (Lower Thirds)"><i class="fas fa-video"></i> Saída OBS</button>
+        </li>
+        <li class="nav-item">
+          <button id="btnWifiRemote" type="button" class="btn btn-outline-success font-weight-bold" title="Controlar a transmissão pelo celular conectado no Wi-Fi">
+            <i class="fas fa-wifi"></i> Controle Wi-Fi <span id="wifiClientCountBadge" class="badge badge-light ml-1" style="display:none;">0</span>
+          </button>
+        </li>
+        <small class="navbar-text ml-2 text-muted font-weight-bold">v2.3</small>
+      </ul>
     </div>
-
-    <ul class="navbar-nav align-items-center">
-      <li class="nav-item">
-        <button id="btnLaunchView" class="btn btn-primary font-weight-bold" title="Abrir tela de projeção (Telão)"><i class="fas fa-tv"></i> Abrir Telão</button>
-      </li>
-      <li class="nav-item ml-1">
-        <button id="btnLaunchObs" class="btn btn-outline-info font-weight-bold" title="Abrir saída transparente para OBS Studio (Lower Thirds)"><i class="fas fa-video"></i> Saída OBS</button>
-      </li>
-      <li class="nav-item ml-1">
-        <button id="btnWifiRemote" type="button" class="btn btn-outline-success font-weight-bold" title="Controlar a transmissão pelo celular conectado no Wi-Fi">
-          <i class="fas fa-wifi"></i> Controle Wi-Fi <span id="wifiClientCountBadge" class="badge badge-light ml-1" style="display:none;">0</span>
-        </button>
-      </li>
-      <small class="navbar-text ml-2 text-muted">v2.2.2</small>
-    </ul> 
   </nav>
 
   <!-- Alerta para Vinculação do data.json -->
@@ -530,7 +510,7 @@
           <button type="button" class="close text-light" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
         </div>
         <div class="modal-body text-center p-3" id="mediaViewerBody">
-          <img id="mediaViewerImg" src="" style="max-width: 100%; max-height: 65vh; object-fit: contain; margin: 0 auto; display: none; border-radius: 4px; box-shadow: 0 4px 15px rgba(0,0,0,0.6);">
+          <img id="mediaViewerImg" style="max-width: 100%; max-height: 65vh; object-fit: contain; margin: 0 auto; display: none; border-radius: 4px; box-shadow: 0 4px 15px rgba(0,0,0,0.6);">
           <video id="mediaViewerVideo" controls autoplay style="max-width: 100%; max-height: 65vh; margin: 0 auto; display: none; border-radius: 4px; box-shadow: 0 4px 15px rgba(0,0,0,0.6);"></video>
         </div>
         <div class="modal-footer d-flex justify-content-between align-items-center">
@@ -687,6 +667,40 @@
                 <option value="15">Após 15 segundos</option>
                 <option value="0">Manter na tela (manual)</option>
               </select>
+            </div>
+          </div>
+
+          <hr class="border-secondary my-2">
+          <div class="row">
+            <div class="col-md-6 mb-2 mb-md-0">
+              <label class="small text-muted mb-1 d-block"><i class="fas fa-image mr-1"></i> Imagem de Fundo da Contagem:</label>
+              <div class="d-flex align-items-center mb-1" style="gap: 8px;">
+                <img id="cdBgImgPreview" src="imagens/madeira_bg.jpg" alt="Fundo" style="width: 48px; height: 28px; object-fit: cover; border-radius: 4px; border: 1px solid #555;">
+                <small id="cdBgImgStatus" class="text-info">Padrão (Madeira ICM)</small>
+              </div>
+              <div class="d-flex flex-wrap" style="gap: 4px;">
+                <label class="btn btn-xs btn-outline-info mb-0 btn-sm" style="cursor: pointer;">
+                  <i class="fas fa-upload"></i> Alterar
+                  <input type="file" id="cdBgImgInput" accept="image/*" style="display: none;">
+                </label>
+                <button type="button" id="cdBgImgDefaultBtn" class="btn btn-sm btn-outline-secondary" title="Restaurar fundo padrão">Padrão</button>
+                <button type="button" id="cdBgImgRemoveBtn" class="btn btn-sm btn-outline-danger" title="Remover imagem de fundo"><i class="fas fa-trash-alt"></i> Remover</button>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="small text-muted mb-1 d-block"><i class="fas fa-shield-alt mr-1"></i> Brasão / Imagem Exibida:</label>
+              <div class="d-flex align-items-center mb-1" style="gap: 8px;">
+                <img id="cdLogoImgPreview" src="imagens/fundo-comunicado.png" alt="Logo" style="width: 36px; height: 28px; object-fit: contain; border-radius: 4px; border: 1px solid #555; background: #1a1a1a;">
+                <small id="cdLogoImgStatus" class="text-info">Padrão (Brasão ICM)</small>
+              </div>
+              <div class="d-flex flex-wrap" style="gap: 4px;">
+                <label class="btn btn-xs btn-outline-info mb-0 btn-sm" style="cursor: pointer;">
+                  <i class="fas fa-upload"></i> Alterar
+                  <input type="file" id="cdLogoImgInput" accept="image/*" style="display: none;">
+                </label>
+                <button type="button" id="cdLogoImgDefaultBtn" class="btn btn-sm btn-outline-secondary" title="Restaurar imagem padrão">Padrão</button>
+                <button type="button" id="cdLogoImgRemoveBtn" class="btn btn-sm btn-outline-danger" title="Remover imagem da contagem"><i class="fas fa-trash-alt"></i> Remover</button>
+              </div>
             </div>
           </div>
         </div>
@@ -972,7 +986,31 @@
     </div>
   </main>
 
+  <!-- Barra Inferior Fixa Centralizada (Congelar, Blackout e Contagem) -->
+  <div id="bottomLiveControlsBar" class="bottom-live-controls-bar" role="toolbar" aria-label="Controles de Culto">
+    <button id="btnFreeze" type="button" class="btn btn-outline-info btn-sm font-weight-bold" title="Congelar - Trava o telão no slide atual enquanto prepara o próximo na lista">
+      <i class="fas fa-snowflake"></i> Congelar
+    </button>
+    <button id="btnBlackout" type="button" class="btn btn-outline-danger btn-sm font-weight-bold" title="Blackout - Apaga o telão instantaneamente sem mudar o slide">
+      <i class="fas fa-eye-slash"></i> Blackout
+    </button>
+    <button id="btnCountdown" type="button" class="btn btn-outline-warning btn-sm font-weight-bold" title="Contagem Regressiva - Exibe cronômetro pré-culto no telão">
+      <i class="fas fa-stopwatch"></i> Contagem <span id="countdownNavBadge" class="badge badge-warning text-dark ml-1" style="display: none;">00:00</span>
+    </button>
+
+    <span id="alertFreezeActive" class="badge badge-info p-2 animate-pulse" style="display: none;">
+      <i class="fas fa-snowflake"></i> TELÃO CONGELADO
+    </span>
+    <span id="alertBlackoutActive" class="badge badge-danger p-2 animate-pulse" style="display: none;">
+      <i class="fas fa-eye-slash"></i> TELÃO APAGADO
+    </span>
+    <span id="alertCountdownActive" class="badge badge-warning text-dark p-2 animate-pulse" style="display: none; cursor: pointer;" title="Clique para abrir opções da contagem regressiva">
+      <i class="fas fa-stopwatch"></i> CONTAGEM: <span id="alertCountdownTimer">00:00</span>
+    </span>
+  </div>
+
 <!-- Scripts -->
+<script src="js/modules/logger.js"></script>
 <script src="js/jquery-3.3.1.min.js"></script>
 <script src="js/jquery.selection.js"></script>
 <script src="js/popper.min.js"></script>

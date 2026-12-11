@@ -445,15 +445,23 @@
             lastCachedSlidesVersion = curVer;
         }
 
+        var cdState = (typeof window.obterEstadoCountdown === 'function') ? window.obterEstadoCountdown() : null;
+        if (cdState) {
+            cdState = Object.assign({}, cdState);
+            delete cdState.bgImageSrc;
+            delete cdState.logoImageSrc;
+        }
+
         return {
             activeSlide: (typeof projecaoAtiva === 'number') ? projecaoAtiva : 0,
             totalSlides: slides.length,
             isBlackout: (typeof isBlackout !== 'undefined') ? !!isBlackout : false,
             isFrozen: (typeof isFrozen !== 'undefined') ? !!isFrozen : false,
             telaoConnected: (typeof telaoConnected !== 'undefined') ? !!telaoConnected : false,
+            bibleVersion: (typeof bibleversion !== 'undefined') ? bibleversion : 'acf',
             slides: slides,
             queue: queue,
-            countdown: (typeof window.obterEstadoCountdown === 'function') ? window.obterEstadoCountdown() : null,
+            countdown: cdState,
             updatedAt: Date.now()
         };
     }
@@ -576,7 +584,9 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(snap)
-            }).catch(function() {});
+            }).catch(function(err) {
+                console.warn('Falha ao enviar estado remoto /api/state:', err);
+            });
         }
 
         if (imediato) {
@@ -626,7 +636,9 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(cat)
-            }).catch(function() {});
+            }).catch(function(err) {
+                console.warn('Falha ao enviar catálogo remoto /api/library:', err);
+            });
         }, 120);
     }
     window.notificarCatalogoRemoto = notificarCatalogoRemoto;
@@ -738,6 +750,10 @@
                 adicionarItemRemotoAFila(cmd);
                 break;
 
+            case 'ADD_BIBLE_PASSAGE':
+                adicionarBibliaRemotaAFila(cmd);
+                break;
+
             case 'REQUEST_STATE':
                 enviarEstadoRemoto(true);
                 break;
@@ -781,6 +797,62 @@
             if (!isNaN(fId)) fakeItem.folderId = fId;
             adicionarAProjecao(null, null, fakeItem, tipo, iId);
         }
+    }
+
+    async function adicionarBibliaRemotaAFila(cmd) {
+        if (!cmd || typeof projecao === 'undefined') return;
+        var ver = (cmd.version === 'nvi' || cmd.version === 'acf') ? cmd.version : ((typeof bibleversion !== 'undefined') ? bibleversion : 'acf');
+        var bIdx = parseInt(cmd.book, 10);
+        var cIdx = parseInt(cmd.chapter, 10);
+        var fromIdx = parseInt(cmd.from, 10);
+        var toIdx = parseInt(cmd.to, 10);
+        if (isNaN(bIdx) || bIdx < 0 || bIdx >= 66 || isNaN(cIdx) || cIdx < 0) return;
+
+        try {
+            if (typeof inicializarBibliaLazy === 'function' && (typeof bibleLoaded === 'undefined' || !bibleLoaded)) {
+                await inicializarBibliaLazy();
+            }
+        } catch (err) {
+            console.warn('Falha ao inicializar Bíblia preguiçosamente para comando remoto:', err);
+        }
+
+        var base = (typeof obterBaseBiblicaPorVersao === 'function')
+            ? obterBaseBiblicaPorVersao(ver)
+            : (typeof bible !== 'undefined' ? bible : null);
+        if (base && base[bIdx] && Array.isArray(base[bIdx].chapters)) {
+            if (cIdx >= base[bIdx].chapters.length) cIdx = base[bIdx].chapters.length - 1;
+            var totalVerses = Array.isArray(base[bIdx].chapters[cIdx]) ? base[bIdx].chapters[cIdx].length : 0;
+            if (totalVerses > 0) {
+                if (isNaN(fromIdx) || fromIdx < 0) fromIdx = 0;
+                if (fromIdx >= totalVerses) fromIdx = totalVerses - 1;
+                if (isNaN(toIdx) || toIdx < fromIdx) toIdx = fromIdx;
+                if (toIdx >= totalVerses) toIdx = totalVerses - 1;
+            } else {
+                fromIdx = 0;
+                toIdx = 0;
+            }
+        } else {
+            if (isNaN(fromIdx) || fromIdx < 0) fromIdx = 0;
+            if (isNaN(toIdx) || toIdx < fromIdx) toIdx = fromIdx;
+        }
+
+        var activeInfo = (typeof obterInfoSlideAtivo === 'function') ? obterInfoSlideAtivo(projecaoAtiva) : null;
+        projecao.push({ b: bIdx, c: cIdx, from: fromIdx, to: toIdx, type: 'b', version: ver });
+        var newQueueIdx = projecao.length - 1;
+
+        if (typeof reloadProjectionList === 'function') {
+            reloadProjectionList(activeInfo);
+        }
+
+        if (cmd.projectNow) {
+            var td = document.querySelector('#projections tbody tr[data-id="' + newQueueIdx + '"] td:first-child');
+            var gotoIdx = td ? parseInt(td.getAttribute('data-goto'), 10) : NaN;
+            if (!isNaN(gotoIdx) && gotoIdx >= 0) {
+                projecaoAtiva = gotoIdx;
+                if (typeof mudaProjecaoAtiva === 'function') mudaProjecaoAtiva();
+            }
+        }
+        enviarEstadoRemoto(true);
     }
 
     function atualizarModalWifiUI() {
@@ -869,7 +941,9 @@
                     atualizarModalWifiUI();
                 }
             })
-            .catch(function() {});
+            .catch(function(err) {
+                console.warn('Falha ao consultar /api/info do servidor local:', err);
+            });
     }
 
     function iniciarConexaoSseHost() {
@@ -883,6 +957,9 @@
             enviarEstadoRemoto(true);
             notificarCatalogoRemoto();
         });
+        wifiEventSource.addEventListener('error', function() {
+            console.warn('Conexão SSE do host (/api/events?role=host) interrompida; aguardando reconexão.');
+        });
         wifiEventSource.addEventListener('remotes', function(ev) {
             try {
                 var d = JSON.parse(ev.data);
@@ -890,13 +967,17 @@
                 if (typeof d.pinEnabled === 'boolean') wifiInfo.pinEnabled = d.pinEnabled;
                 if (d.pin) wifiInfo.pin = d.pin;
                 atualizarModalWifiUI();
-            } catch (e) {}
+            } catch (e) {
+                console.warn('Erro ao processar evento remotes SSE:', e);
+            }
         });
         wifiEventSource.addEventListener('command', function(ev) {
             try {
                 var cmd = JSON.parse(ev.data);
                 executarComandoRemoto(cmd);
-            } catch (e) {}
+            } catch (e) {
+                console.warn('Erro ao interpretar comando remoto SSE:', e);
+            }
         });
     }
 

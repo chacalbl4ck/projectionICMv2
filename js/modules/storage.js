@@ -125,9 +125,11 @@ const MediaDB = {
                     resolve(MediaDB.db);
                 };
                 req.onerror = function() {
+                    console.warn("Erro ao abrir IndexedDB ProjecaoICM_DB:", req.error);
                     resolve(null);
                 };
             } catch(e) {
+                console.warn("Exceção ao inicializar IndexedDB:", e);
                 resolve(null);
             }
         });
@@ -140,8 +142,14 @@ const MediaDB = {
                 var store = tx.objectStore("media");
                 store.put({ id: id, data: data, updatedAt: Date.now() });
                 tx.oncomplete = function() { resolve(true); };
-                tx.onerror = function() { resolve(false); };
-            } catch(e) { resolve(false); }
+                tx.onerror = function() {
+                    console.warn("Falha ao gravar no IndexedDB para id:", id, tx.error);
+                    resolve(false);
+                };
+            } catch(e) {
+                console.warn("Exceção ao salvar no IndexedDB:", id, e);
+                resolve(false);
+            }
         });
     },
     get: function(id) {
@@ -152,8 +160,14 @@ const MediaDB = {
                 var store = tx.objectStore("media");
                 var req = store.get(id);
                 req.onsuccess = function() { resolve(req.result ? req.result.data : null); };
-                req.onerror = function() { resolve(null); };
-            } catch(e) { resolve(null); }
+                req.onerror = function() {
+                    console.warn("Erro ao ler IndexedDB para id:", id, req.error);
+                    resolve(null);
+                };
+            } catch(e) {
+                console.warn("Exceção ao ler do IndexedDB:", id, e);
+                resolve(null);
+            }
         });
     },
     remove: function(id) {
@@ -164,8 +178,14 @@ const MediaDB = {
                 var store = tx.objectStore("media");
                 store.delete(id);
                 tx.oncomplete = function() { resolve(true); };
-                tx.onerror = function() { resolve(false); };
-            } catch(e) { resolve(false); }
+                tx.onerror = function() {
+                    console.warn("Erro ao remover do IndexedDB id:", id, tx.error);
+                    resolve(false);
+                };
+            } catch(e) {
+                console.warn("Exceção ao remover do IndexedDB:", id, e);
+                resolve(false);
+            }
         });
     },
     delete: function(id) {
@@ -332,9 +352,15 @@ async function salvarAcervoCompleto(dadosParaSalvar) {
             }).then(function(r) {
                 if (r.ok) {
                     marcarAlteracoesPendentes(false, true);
+                } else {
+                    console.error("Servidor local rejeitou salvamento de /api/data com HTTP", r.status);
                 }
-            }).catch(function() {});
-        } catch(e) {}
+            }).catch(function(err) {
+                console.error("Erro de rede ao salvar data.json em /api/data:", err);
+            });
+        } catch(e) {
+            console.error("Exceção ao enviar data.json para /api/data:", e);
+        }
     }
 
     // 4. File System Access API (fileHandle se vinculado e com permissão)

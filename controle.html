@@ -6,6 +6,7 @@
   <title>Controle Wi-Fi - Projeção ICM</title>
   <link rel="icon" type="image/x-icon" href="imagens/ProjecaoICM.ico">
   <link rel="stylesheet" href="css/bootstrap.min.css">
+  <script src="js/modules/logger.js"></script>
   <script src="js/fontawesome-all.min.js"></script>
   <style>
     :root {
@@ -163,6 +164,7 @@
     <div class="tab-pill-row">
       <button type="button" id="rmTabBtnLive" class="btn btn-sm btn-primary tab-pill-btn"><i class="fas fa-tv mr-1"></i> Ao Vivo</button>
       <button type="button" id="rmTabBtnQueue" class="btn btn-sm btn-outline-secondary tab-pill-btn"><i class="fas fa-list-ul mr-1"></i> Fila &amp; Acervo</button>
+      <button type="button" id="rmTabBtnBible" class="btn btn-sm btn-outline-secondary tab-pill-btn"><i class="fas fa-bible mr-1"></i> Bíblia</button>
     </div>
 
     <!-- ABA 1: AO VIVO -->
@@ -261,6 +263,67 @@
         <div id="rmLibResults" style="max-height: 45vh; overflow-y: auto;"></div>
       </div>
     </section>
+
+    <!-- ABA 3: TEXTO BÍBLICO -->
+    <section id="rmTabBible" style="display:none;">
+      <div class="remote-card">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h6 class="text-warning mb-0"><i class="fas fa-bible mr-1"></i> Adicionar Texto Bíblico</h6>
+          <select id="rmBibleVersion" class="form-control form-control-sm bg-dark text-light border-secondary" style="width: auto; min-width: 90px;">
+            <option value="acf">ACF</option>
+            <option value="nvi">NVI</option>
+          </select>
+        </div>
+
+        <div id="rmBibleLoading" class="alert alert-info py-2 px-3 small mb-2" style="display:none;">
+          <i class="fas fa-spinner fa-spin mr-1"></i> Carregando texto bíblico...
+        </div>
+
+        <div class="input-group input-group-sm mb-2">
+          <input type="text" id="rmBibleSearchInput" class="form-control bg-dark text-light border-secondary" placeholder="Ex: Jo 3:16, Sl 23:1-6 ou palavra-chave...">
+          <div class="input-group-append">
+            <button type="button" id="rmBtnBibleClearSearch" class="btn btn-outline-secondary" title="Limpar busca"><i class="fas fa-times"></i></button>
+          </div>
+        </div>
+        <div id="rmBibleSearchResults" class="mb-2" style="max-height: 26vh; overflow-y: auto; display:none;"></div>
+
+        <div class="form-row">
+          <div class="form-group col-7 mb-2">
+            <label for="rmBibleBook" class="small text-muted mb-1">Livro</label>
+            <select id="rmBibleBook" class="form-control form-control-sm bg-dark text-light border-secondary"></select>
+          </div>
+          <div class="form-group col-5 mb-2">
+            <label for="rmBibleChapter" class="small text-muted mb-1">Capítulo</label>
+            <select id="rmBibleChapter" class="form-control form-control-sm bg-dark text-light border-secondary"></select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group col-6 mb-2">
+            <label for="rmBibleFrom" class="small text-muted mb-1">Do Versículo</label>
+            <select id="rmBibleFrom" class="form-control form-control-sm bg-dark text-light border-secondary"></select>
+          </div>
+          <div class="form-group col-6 mb-2">
+            <label for="rmBibleTo" class="small text-muted mb-1">Até o Versículo</label>
+            <select id="rmBibleTo" class="form-control form-control-sm bg-dark text-light border-secondary"></select>
+          </div>
+        </div>
+
+        <div class="p-2 rounded mb-3" style="background: #141820; border: 1px solid var(--border-soft); max-height: 22vh; overflow-y: auto;">
+          <div id="rmBiblePreviewRef" class="small text-warning font-weight-bold mb-1">Selecione uma passagem</div>
+          <div id="rmBiblePreviewText" class="small text-light" style="line-height: 1.4;"></div>
+        </div>
+
+        <div class="d-flex" style="gap: 8px;">
+          <button type="button" id="rmBtnBibleAddQueue" class="btn btn-outline-success flex-fill font-weight-bold">
+            <i class="fas fa-plus mr-1"></i> Adicionar à Fila
+          </button>
+          <button type="button" id="rmBtnBibleProjectNow" class="btn btn-warning text-dark flex-fill font-weight-bold">
+            <i class="fas fa-tv mr-1"></i> Projetar Agora
+          </button>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Barra inferior fixa de navegação rápida -->
@@ -349,7 +412,11 @@
           }
           return r.json();
         })
-        .catch(function() {});
+        .catch(function(err) {
+          if (err && err.message !== 'Unauthorized') {
+            console.warn('Falha ao enviar comando remoto:', payload && payload.type, err);
+          }
+        });
       }
 
       function showPinScreen(errorText) {
@@ -642,7 +709,334 @@
               currentLibrary = d.library;
               renderLibrary();
             }
-          }).catch(function() {});
+          }).catch(function(err) {
+            console.warn('Falha ao buscar catálogo no controle remoto:', err);
+          });
+      }
+
+      // ==========================================================
+      // MÓDULO BÍBLIA NO CONTROLE REMOTO (Lazy Load ACF/NVI)
+      // ==========================================================
+      var rmBibleLoaded = false;
+      var rmBibleLoadingPromise = null;
+      var rmBibleVersionPrefSynced = false;
+      var rmBibleAliases = null;
+
+      function normalizeBibleText(str) {
+        return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+      }
+
+      function getRemoteBibleBase(ver) {
+        var v = String(ver || 'acf').toLowerCase();
+        if (v === 'nvi' && typeof window.biblenvi !== 'undefined') return window.biblenvi;
+        if (typeof window.bibleacf !== 'undefined') return window.bibleacf;
+        if (typeof window.biblenvi !== 'undefined') return window.biblenvi;
+        return null;
+      }
+
+      function buildRemoteBibleAliases(base) {
+        if (rmBibleAliases || !Array.isArray(base)) return;
+        rmBibleAliases = {};
+        var extras = [
+          ['gn', 0], ['gen', 0], ['ex', 1], ['lv', 2], ['nm', 3], ['dt', 4],
+          ['js', 5], ['jz', 6], ['rt', 7], ['1sm', 8], ['1 sm', 8], ['2sm', 9], ['2 sm', 9],
+          ['1rs', 10], ['1 rs', 10], ['2rs', 11], ['2 rs', 11], ['1cr', 12], ['1 cr', 12], ['2cr', 13], ['2 cr', 13],
+          ['ed', 14], ['ne', 15], ['et', 16], ['job', 17], ['sl', 18], ['sal', 18], ['salmo', 18], ['pv', 19],
+          ['ec', 20], ['ct', 21], ['is', 22], ['jr', 23], ['lm', 24], ['ez', 25], ['dn', 26],
+          ['os', 27], ['jl', 28], ['am', 29], ['ob', 30], ['jn', 31], ['mq', 32], ['na', 33],
+          ['hc', 34], ['sf', 35], ['ag', 36], ['zc', 37], ['ml', 38],
+          ['mt', 39], ['mc', 40], ['lc', 41], ['jo', 42], ['joao', 42], ['at', 43], ['rm', 44],
+          ['1co', 45], ['1 co', 45], ['2co', 46], ['2 co', 46], ['gl', 47], ['ef', 48], ['fp', 49], ['cl', 50],
+          ['1ts', 51], ['1 ts', 51], ['2ts', 52], ['2 ts', 52], ['1tm', 53], ['1 tm', 53], ['2tm', 54], ['2 tm', 54],
+          ['tt', 55], ['fm', 56], ['hb', 57], ['tg', 58], ['1pe', 59], ['1 pe', 59], ['2pe', 60], ['2 pe', 60],
+          ['1jo', 61], ['1 jo', 61], ['2jo', 62], ['2 jo', 62], ['3jo', 63], ['3 jo', 63], ['jd', 64], ['ap', 65]
+        ];
+        base.forEach(function(bk, idx) {
+          if (!bk || !bk.name) return;
+          var n = normalizeBibleText(bk.name);
+          rmBibleAliases[n] = idx;
+          rmBibleAliases[n.replace(/\s+/g, '')] = idx;
+          if (bk.abbrev) {
+            var ab = normalizeBibleText(bk.abbrev);
+            rmBibleAliases[ab] = idx;
+            rmBibleAliases[ab.replace(/\s+/g, '')] = idx;
+          }
+        });
+        extras.forEach(function(pair) {
+          rmBibleAliases[pair[0]] = pair[1];
+        });
+      }
+
+      function parseRemoteBibleReference(query, base) {
+        if (!query || !Array.isArray(base)) return null;
+        var m = String(query).trim().match(/^([1-3]?\s*[a-zA-ZÀ-ÿ]+)\s*(\d+)(?:[:,\.\s]+(\d+))?(?:\s*-\s*(\d+))?$/i);
+        if (!m) return null;
+        buildRemoteBibleAliases(base);
+        var rawBook = normalizeBibleText(m[1]);
+        var bIdx = (rmBibleAliases[rawBook] !== undefined) ? rmBibleAliases[rawBook] : rmBibleAliases[rawBook.replace(/\s+/g, '')];
+        if (bIdx === undefined || !base[bIdx] || !base[bIdx].chapters) return null;
+        var chapNum = parseInt(m[2], 10);
+        if (isNaN(chapNum) || chapNum < 1 || chapNum > base[bIdx].chapters.length) return null;
+        var cIdx = chapNum - 1;
+        var totalVersos = (base[bIdx].chapters[cIdx] || []).length;
+        if (totalVersos === 0) return null;
+        var vFrom = m[3] ? parseInt(m[3], 10) : 1;
+        var vTo = m[4] ? parseInt(m[4], 10) : (m[3] ? vFrom : totalVersos);
+        vFrom = Math.max(1, Math.min(totalVersos, vFrom));
+        vTo = Math.max(vFrom, Math.min(totalVersos, vTo));
+        return { b: bIdx, c: cIdx, from: vFrom - 1, to: vTo - 1 };
+      }
+
+      function loadScriptOnce(src) {
+        return new Promise(function(resolve, reject) {
+          var s = document.createElement('script');
+          s.src = src;
+          s.onload = resolve;
+          s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      }
+
+      function ensureRemoteBibleLoaded() {
+        if (rmBibleLoaded) return Promise.resolve();
+        if (rmBibleLoadingPromise) return rmBibleLoadingPromise;
+        var loadingEl = document.getElementById('rmBibleLoading');
+        if (loadingEl) loadingEl.style.display = 'block';
+        rmBibleLoadingPromise = (async function() {
+          try {
+            if (typeof window.bibleacf === 'undefined') await loadScriptOnce('bible/acf.js');
+            if (typeof window.biblenvi === 'undefined') await loadScriptOnce('bible/nvi.js');
+            rmBibleLoaded = true;
+            if (currentState && currentState.bibleVersion && !rmBibleVersionPrefSynced) {
+              document.getElementById('rmBibleVersion').value = currentState.bibleVersion;
+              rmBibleVersionPrefSynced = true;
+            }
+            populateRemoteBibleBooks();
+          } catch (err) {
+            console.error('Erro ao carregar dados da Bíblia no módulo mobile:', err);
+          } finally {
+            if (loadingEl) loadingEl.style.display = 'none';
+          }
+        })();
+        return rmBibleLoadingPromise;
+      }
+
+      function populateRemoteBibleBooks() {
+        var ver = document.getElementById('rmBibleVersion').value || 'acf';
+        var base = getRemoteBibleBase(ver);
+        if (!Array.isArray(base)) return;
+        var bookSel = document.getElementById('rmBibleBook');
+        var prevBook = parseInt(bookSel.value, 10);
+        bookSel.innerHTML = '';
+        base.forEach(function(bk, idx) {
+          var opt = document.createElement('option');
+          opt.value = idx;
+          opt.textContent = bk.name;
+          bookSel.appendChild(opt);
+        });
+        bookSel.value = (!isNaN(prevBook) && prevBook >= 0 && prevBook < base.length) ? prevBook : 0;
+        populateRemoteBibleChapters();
+      }
+
+      function populateRemoteBibleChapters() {
+        var ver = document.getElementById('rmBibleVersion').value || 'acf';
+        var base = getRemoteBibleBase(ver);
+        if (!Array.isArray(base)) return;
+        var bIdx = parseInt(document.getElementById('rmBibleBook').value, 10) || 0;
+        var chapters = (base[bIdx] && base[bIdx].chapters) ? base[bIdx].chapters : [];
+        var chapSel = document.getElementById('rmBibleChapter');
+        var prevChap = parseInt(chapSel.value, 10);
+        chapSel.innerHTML = '';
+        for (var i = 0; i < chapters.length; i++) {
+          var opt = document.createElement('option');
+          opt.value = i;
+          opt.textContent = (i + 1);
+          chapSel.appendChild(opt);
+        }
+        chapSel.value = (!isNaN(prevChap) && prevChap >= 0 && prevChap < chapters.length) ? prevChap : 0;
+        populateRemoteBibleVerses();
+      }
+
+      function populateRemoteBibleVerses() {
+        var ver = document.getElementById('rmBibleVersion').value || 'acf';
+        var base = getRemoteBibleBase(ver);
+        if (!Array.isArray(base)) return;
+        var bIdx = parseInt(document.getElementById('rmBibleBook').value, 10) || 0;
+        var cIdx = parseInt(document.getElementById('rmBibleChapter').value, 10) || 0;
+        var verses = (base[bIdx] && base[bIdx].chapters && base[bIdx].chapters[cIdx]) ? base[bIdx].chapters[cIdx] : [];
+        var fromSel = document.getElementById('rmBibleFrom');
+        var toSel = document.getElementById('rmBibleTo');
+        fromSel.innerHTML = '';
+        toSel.innerHTML = '';
+        for (var v = 0; v < verses.length; v++) {
+          var o1 = document.createElement('option');
+          o1.value = v;
+          o1.textContent = (v + 1);
+          fromSel.appendChild(o1);
+
+          var o2 = document.createElement('option');
+          o2.value = v;
+          o2.textContent = (v + 1);
+          toSel.appendChild(o2);
+        }
+        if (verses.length > 0) {
+          fromSel.value = 0;
+          toSel.value = 0;
+        }
+        updateRemoteBiblePreview();
+      }
+
+      function updateRemoteBiblePreview() {
+        var ver = document.getElementById('rmBibleVersion').value || 'acf';
+        var base = getRemoteBibleBase(ver);
+        var refEl = document.getElementById('rmBiblePreviewRef');
+        var txtEl = document.getElementById('rmBiblePreviewText');
+        if (!Array.isArray(base)) return;
+        var bIdx = parseInt(document.getElementById('rmBibleBook').value, 10) || 0;
+        var cIdx = parseInt(document.getElementById('rmBibleChapter').value, 10) || 0;
+        var fIdx = parseInt(document.getElementById('rmBibleFrom').value, 10) || 0;
+        var tIdx = parseInt(document.getElementById('rmBibleTo').value, 10) || 0;
+        if (tIdx < fIdx) {
+          tIdx = fIdx;
+          document.getElementById('rmBibleTo').value = fIdx;
+        }
+        var verses = (base[bIdx] && base[bIdx].chapters && base[bIdx].chapters[cIdx]) ? base[bIdx].chapters[cIdx] : [];
+        if (verses.length === 0) {
+          refEl.textContent = 'Capítulo indisponível';
+          txtEl.textContent = '';
+          return;
+        }
+        var bookName = base[bIdx].name || '';
+        refEl.textContent = bookName + ' ' + (cIdx + 1) + ':' + (fIdx + 1) + (tIdx > fIdx ? ('-' + (tIdx + 1)) : '') + ' (' + ver.toUpperCase() + ')';
+        var lines = [];
+        for (var i = fIdx; i <= tIdx && i < verses.length; i++) {
+          lines.push((i + 1) + '. ' + verses[i]);
+        }
+        txtEl.textContent = lines.join('\n');
+      }
+
+      function selectRemoteBiblePassage(bIdx, cIdx, fIdx, tIdx) {
+        document.getElementById('rmBibleBook').value = bIdx;
+        populateRemoteBibleChapters();
+        document.getElementById('rmBibleChapter').value = cIdx;
+        populateRemoteBibleVerses();
+        document.getElementById('rmBibleFrom').value = fIdx;
+        document.getElementById('rmBibleTo').value = tIdx;
+        updateRemoteBiblePreview();
+      }
+
+      function runRemoteBibleSearch() {
+        var ver = document.getElementById('rmBibleVersion').value || 'acf';
+        var base = getRemoteBibleBase(ver);
+        var box = document.getElementById('rmBibleSearchResults');
+        var q = (document.getElementById('rmBibleSearchInput').value || '').trim();
+        if (!q || !Array.isArray(base)) {
+          box.style.display = 'none';
+          box.innerHTML = '';
+          return;
+        }
+        box.style.display = 'block';
+        box.innerHTML = '';
+
+        var ref = parseRemoteBibleReference(q, base);
+        if (ref) {
+          var rowRef = document.createElement('div');
+          rowRef.className = 'd-flex justify-content-between align-items-center p-2 mb-1 rounded';
+          rowRef.style.background = '#262c3a';
+          var labelRef = base[ref.b].name + ' ' + (ref.c + 1) + ':' + (ref.from + 1) + (ref.to > ref.from ? ('-' + (ref.to + 1)) : '');
+          var infoRef = document.createElement('div');
+          infoRef.className = 'flex-fill pr-2';
+          infoRef.style.cursor = 'pointer';
+          infoRef.innerHTML = '<div class="small font-weight-bold text-warning">' + labelRef + ' (' + ver.toUpperCase() + ')</div><div class="text-muted" style="font-size:0.78rem;"></div>';
+          infoRef.lastChild.textContent = (base[ref.b].chapters[ref.c][ref.from] || '').slice(0, 120);
+          infoRef.addEventListener('click', function() {
+            selectRemoteBiblePassage(ref.b, ref.c, ref.from, ref.to);
+          });
+          var btnAddRef = document.createElement('button');
+          btnAddRef.type = 'button';
+          btnAddRef.className = 'btn btn-sm btn-outline-success';
+          btnAddRef.innerHTML = '<i class="fas fa-plus"></i>';
+          btnAddRef.addEventListener('click', function() {
+            sendBibleCommand(ref.b, ref.c, ref.from, ref.to, ver, false, btnAddRef);
+          });
+          rowRef.appendChild(infoRef);
+          rowRef.appendChild(btnAddRef);
+          box.appendChild(rowRef);
+          return;
+        }
+
+        var normQ = normalizeBibleText(q);
+        if (normQ.length < 3) {
+          box.innerHTML = '<div class="text-muted small p-2">Digite ao menos 3 letras ou uma referência (ex: Jo 3:16).</div>';
+          return;
+        }
+        var matches = [];
+        for (var b = 0; b < base.length && matches.length < 40; b++) {
+          var chaps = base[b].chapters || [];
+          for (var c = 0; c < chaps.length && matches.length < 40; c++) {
+            var vs = chaps[c] || [];
+            for (var v = 0; v < vs.length && matches.length < 40; v++) {
+              if (normalizeBibleText(vs[v]).indexOf(normQ) !== -1) {
+                matches.push({ b: b, c: c, v: v, text: vs[v], book: base[b].name });
+              }
+            }
+          }
+        }
+        if (matches.length === 0) {
+          box.innerHTML = '<div class="text-muted small p-2">Nenhum versículo encontrado na versão ' + ver.toUpperCase() + '.</div>';
+          return;
+        }
+        matches.forEach(function(m) {
+          var row = document.createElement('div');
+          row.className = 'd-flex justify-content-between align-items-center p-2 mb-1 rounded';
+          row.style.background = '#262c3a';
+          var info = document.createElement('div');
+          info.className = 'flex-fill pr-2';
+          info.style.cursor = 'pointer';
+          var d1 = document.createElement('div');
+          d1.className = 'small font-weight-bold text-info';
+          d1.textContent = m.book + ' ' + (m.c + 1) + ':' + (m.v + 1);
+          var d2 = document.createElement('div');
+          d2.className = 'text-light';
+          d2.style.fontSize = '0.78rem';
+          d2.textContent = m.text;
+          info.appendChild(d1);
+          info.appendChild(d2);
+          info.addEventListener('click', function() {
+            selectRemoteBiblePassage(m.b, m.c, m.v, m.v);
+          });
+          var btnAdd = document.createElement('button');
+          btnAdd.type = 'button';
+          btnAdd.className = 'btn btn-sm btn-outline-success';
+          btnAdd.innerHTML = '<i class="fas fa-plus"></i>';
+          btnAdd.addEventListener('click', function() {
+            sendBibleCommand(m.b, m.c, m.v, m.v, ver, false, btnAdd);
+          });
+          row.appendChild(info);
+          row.appendChild(btnAdd);
+          box.appendChild(row);
+        });
+      }
+
+      function sendBibleCommand(bIdx, cIdx, fIdx, tIdx, ver, projectNow, feedbackBtn) {
+        return sendCommand({
+          type: 'ADD_BIBLE_PASSAGE',
+          book: parseInt(bIdx, 10) || 0,
+          chapter: parseInt(cIdx, 10) || 0,
+          from: parseInt(fIdx, 10) || 0,
+          to: parseInt(tIdx, 10) || 0,
+          version: ver || 'acf',
+          projectNow: !!projectNow
+        }).then(function() {
+          if (feedbackBtn) {
+            var old = feedbackBtn.innerHTML;
+            feedbackBtn.innerHTML = '<i class="fas fa-check text-warning"></i>';
+            setTimeout(function() { feedbackBtn.innerHTML = old; }, 1000);
+          }
+          if (projectNow) {
+            switchTab('live');
+          }
+        });
       }
 
       function connectRemote() {
@@ -676,9 +1070,12 @@
             sseSource.addEventListener('error', function() {
               connBadge.className = 'badge badge-warning';
               connBadge.textContent = 'Reconectando...';
+              console.warn('Conexão SSE do controle remoto interrompida; tentando reconectar.');
             });
             sseSource.addEventListener('state', function(ev) {
-              try { renderState(JSON.parse(ev.data)); } catch (e) {}
+              try { renderState(JSON.parse(ev.data)); } catch (e) {
+                console.warn('Erro ao interpretar estado remoto SSE:', e);
+              }
             });
             sseSource.addEventListener('host_status', function(ev) {
               try {
@@ -690,7 +1087,8 @@
               fetchLibrary();
             });
           })
-          .catch(function() {
+          .catch(function(err) {
+            console.error('Erro ao conectar controle remoto ao servidor local:', err);
             var connBadge = document.getElementById('rmConnBadge');
             connBadge.className = 'badge badge-danger';
             connBadge.textContent = 'Sem servidor';
@@ -699,11 +1097,16 @@
 
       function switchTab(tabName) {
         var isLive = (tabName === 'live');
+        var isQueue = (tabName === 'queue');
+        var isBible = (tabName === 'bible');
         document.getElementById('rmTabLive').style.display = isLive ? 'block' : 'none';
-        document.getElementById('rmTabQueue').style.display = isLive ? 'none' : 'block';
+        document.getElementById('rmTabQueue').style.display = isQueue ? 'block' : 'none';
+        document.getElementById('rmTabBible').style.display = isBible ? 'block' : 'none';
         document.getElementById('rmTabBtnLive').className = 'btn btn-sm tab-pill-btn ' + (isLive ? 'btn-primary' : 'btn-outline-secondary');
-        document.getElementById('rmTabBtnQueue').className = 'btn btn-sm tab-pill-btn ' + (isLive ? 'btn-outline-secondary' : 'btn-primary');
-        if (!isLive) fetchLibrary();
+        document.getElementById('rmTabBtnQueue').className = 'btn btn-sm tab-pill-btn ' + (isQueue ? 'btn-primary' : 'btn-outline-secondary');
+        document.getElementById('rmTabBtnBible').className = 'btn btn-sm tab-pill-btn ' + (isBible ? 'btn-primary' : 'btn-outline-secondary');
+        if (isQueue) fetchLibrary();
+        if (isBible) ensureRemoteBibleLoaded();
       }
 
       document.getElementById('rmBtnSubmitPin').addEventListener('click', function() {
@@ -724,6 +1127,44 @@
       });
       document.getElementById('rmTabBtnLive').addEventListener('click', function() { switchTab('live'); });
       document.getElementById('rmTabBtnQueue').addEventListener('click', function() { switchTab('queue'); });
+      document.getElementById('rmTabBtnBible').addEventListener('click', function() { switchTab('bible'); });
+
+      // Eventos do módulo Bíblia no celular
+      document.getElementById('rmBibleVersion').addEventListener('change', function() {
+        populateRemoteBibleBooks();
+        runRemoteBibleSearch();
+      });
+      document.getElementById('rmBibleBook').addEventListener('change', populateRemoteBibleChapters);
+      document.getElementById('rmBibleChapter').addEventListener('change', populateRemoteBibleVerses);
+      document.getElementById('rmBibleFrom').addEventListener('change', updateRemoteBiblePreview);
+      document.getElementById('rmBibleTo').addEventListener('change', updateRemoteBiblePreview);
+      document.getElementById('rmBibleSearchInput').addEventListener('input', runRemoteBibleSearch);
+      document.getElementById('rmBtnBibleClearSearch').addEventListener('click', function() {
+        document.getElementById('rmBibleSearchInput').value = '';
+        runRemoteBibleSearch();
+      });
+      document.getElementById('rmBtnBibleAddQueue').addEventListener('click', function() {
+        sendBibleCommand(
+          document.getElementById('rmBibleBook').value,
+          document.getElementById('rmBibleChapter').value,
+          document.getElementById('rmBibleFrom').value,
+          document.getElementById('rmBibleTo').value,
+          document.getElementById('rmBibleVersion').value,
+          false,
+          this
+        );
+      });
+      document.getElementById('rmBtnBibleProjectNow').addEventListener('click', function() {
+        sendBibleCommand(
+          document.getElementById('rmBibleBook').value,
+          document.getElementById('rmBibleChapter').value,
+          document.getElementById('rmBibleFrom').value,
+          document.getElementById('rmBibleTo').value,
+          document.getElementById('rmBibleVersion').value,
+          true,
+          this
+        );
+      });
 
       document.getElementById('rmBtnPrev').addEventListener('click', function() { sendCommand({ type: 'PREV_SLIDE' }); });
       document.getElementById('rmBtnNext').addEventListener('click', function() { sendCommand({ type: 'NEXT_SLIDE' }); });

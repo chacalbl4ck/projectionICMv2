@@ -1,7 +1,7 @@
-# Projeção ICM HTML5 `v2.2.2`
+# Projeção ICM HTML5 `v2.3`
 
 [![CI/CD - Projeção ICM](https://github.com/chacalbl4ck/projectionICMv2/actions/workflows/build-and-release.yml/badge.svg)](https://github.com/chacalbl4ck/projectionICMv2/actions/workflows/build-and-release.yml)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-2.2.2-blue.svg)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-2.3-blue.svg)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20Web%20%7C%20Mobile-brightgreen)
 ![Zero Dependências](https://img.shields.io/badge/depend%C3%AAncias-zero-orange)
 
@@ -15,7 +15,7 @@ Painel do Operador
 
 ---
 
-## 🚀 Principais Recursos e Novidades (`v2.2.2`)
+## 🚀 Principais Recursos e Novidades (`v2.3`)
 
 ### 1. Sincronização Inteligente de Aspect Ratio e Responsividade Compacta (1360x768)
 * **Aspect Ratio Automático da Pré-visualização:** O painel de prévia no console do operador sincroniza automaticamente com as dimensões e proporção exatas do telão físico externo (`16:9`, `4:3`, `16:10`, etc.) através de telemetria bidirecional via `BroadcastChannel` e `postMessage`. O operador também pode alternar manualmente a proporção a qualquer momento clicando no badge de aspect ratio.
@@ -157,7 +157,7 @@ O repositório possui pipeline completo de CI/CD configurado em [`.github/workfl
 * **🪟 Compilação do Executável Windows (ProjecaoICM.exe):** Em ambiente Windows (`windows-latest`), compila o executável oficial com o compilador C# nativo (`csc.exe` do .NET Framework 4.8), embutindo o ícone oficial da Igreja Cristã Maranata e o pacote zip com os recursos da aplicação.
 * **🛡️ Autoteste Automatizado (`--self-test`):** Executa em processo os testes de integridade dos ícones Win32, extração portátil, rotas HTTP/SSE e gerador de QR Code.
 * **🔒 Checksum SHA-256 e Artefatos:** Gera automaticamente o hash criptográfico `SHA256SUMS.txt` e disponibiliza o executável compilado para download na aba **Actions** por 30 dias.
-* **🚀 Publicação Automática de Releases:** Ao publicar uma tag de versão (ex: `git tag v2.2.2 && git push origin v2.2.2`) ou acionar manualmente via **Run workflow**, o GitHub Actions cria automaticamente uma nova Release no GitHub com os binários e hashes anexados.
+* **🚀 Publicação Automática de Releases:** Ao publicar uma tag de versão (ex: `git tag v2.3 && git push origin v2.3`) ou acionar manualmente via **Run workflow**, o GitHub Actions cria automaticamente uma nova Release no GitHub com os binários e hashes anexados.
 
 ### 🛠️ Comandos Úteis e Compilação Manual
 
@@ -196,7 +196,7 @@ cmd /c "ProjecaoICM.exe --self-test"
 
 ## 👤 Autoria e Manutenção
 
-### Manutenedores do Projeto (`v2.2.2`)
+### Manutenedores do Projeto (`v2.3`)
 * **ICM — Leopoldina / MG**
   * **Caio Monteiro**
     * **E-mail:** [caiormleo@outlook.com.br](mailto:caiormleo@outlook.com.br)

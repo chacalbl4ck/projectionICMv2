@@ -25,8 +25,8 @@
 
   <!-- Camada de Contagem Regressiva Pré-Culto (Overlay z-index 900) -->
   <div id="countdownOverlay" class="countdown-overlay theme-icm" style="display: none;">
-    <div class="countdown-logo-wrap">
-      <img src="imagens/fundo-comunicado.png" alt="ICM" class="countdown-logo-img">
+    <div id="countdownLogoWrap" class="countdown-logo-wrap">
+      <img id="countdownLogoImg" src="imagens/fundo-comunicado.png" alt="ICM" class="countdown-logo-img">
     </div>
     <div id="countdownTitle" class="countdown-title">O CULTO INICIARÁ EM</div>
     <div id="countdownSubtitle" class="countdown-subtitle">Igreja Cristã Maranata</div>
@@ -61,6 +61,7 @@
   </div>
 
   <!-- Scripts -->
+  <script src="js/modules/logger.js"></script>
   <script src="js/jquery-3.3.1.min.js"></script>
   <script src="js/reveal.js"></script>
   <script>
@@ -101,12 +102,13 @@
     function fitTextToSlide() {
       var slide = Reveal.getCurrentSlide();
       if (!slide) return;
-      var verseText = slide.querySelector('.verse-text') || slide.querySelector('.verse-container') || slide.querySelector('div[style*="font-size"]');
+      var verseText = slide.querySelector('.verse-text') || slide.querySelector('.verse-container') || slide.querySelector('div[style*="font-size"]') || slide.querySelector('p');
       if (!verseText) return;
 
       verseText.style.transform = '';
       verseText.style.transformOrigin = 'center center';
       verseText.style.display = 'inline-block';
+      verseText.style.maxWidth = '1820px';
 
       // Dimensões úteis máximas no canvas do Reveal (1920x1080)
       // Cabeçalho institucional ocupa ~120px e rodapé "FIM" ocupa ~80px
@@ -121,7 +123,7 @@
         var scaleW = maxW / textW;
         var scaleH = maxH / textH;
         var scale = Math.min(scaleW, scaleH);
-        if (scale < 1.0 && scale >= 0.55) {
+        if (scale < 1.0 && scale >= 0.45) {
           verseText.style.transform = 'scale(' + scale.toFixed(3) + ')';
         }
       }
@@ -314,6 +316,40 @@
       el.className = 'countdown-overlay active ' + themeClass;
       el.style.display = 'flex';
 
+      // Fundo customizado / removido da contagem regressiva
+      var bgMode = localCountdownState.bgImageMode || 'default';
+      if (bgMode === 'none') {
+        el.classList.add('countdown-no-bg');
+        el.style.backgroundImage = 'none';
+        if (themeClass === 'theme-icm') {
+          el.style.background = 'radial-gradient(circle at center, rgba(25, 18, 12, 0.96) 0%, rgba(10, 5, 2, 1) 100%)';
+        } else {
+          el.style.background = '';
+        }
+      } else if (bgMode === 'custom' && localCountdownState.bgImageSrc) {
+        el.style.background = "radial-gradient(circle at center, rgba(15, 12, 8, 0.72) 0%, rgba(5, 3, 2, 0.88) 100%), url('" + String(localCountdownState.bgImageSrc).replace(/'/g, "\\'") + "') no-repeat center center / cover";
+      } else {
+        el.style.background = '';
+        el.style.backgroundImage = '';
+      }
+
+      // Brasão / Logo customizado ou removido da contagem regressiva
+      var logoWrap = document.getElementById('countdownLogoWrap') || el.querySelector('.countdown-logo-wrap');
+      var logoImg = document.getElementById('countdownLogoImg') || el.querySelector('.countdown-logo-img');
+      var logoMode = localCountdownState.logoImageMode || 'default';
+      if (logoWrap) {
+        if (logoMode === 'none') {
+          logoWrap.style.display = 'none';
+        } else {
+          logoWrap.style.display = 'block';
+          if (logoImg) {
+            logoImg.src = (logoMode === 'custom' && localCountdownState.logoImageSrc)
+              ? localCountdownState.logoImageSrc
+              : 'imagens/fundo-comunicado.png';
+          }
+        }
+      }
+
       var titleEl = document.getElementById('countdownTitle');
       if (titleEl && localCountdownState.title !== undefined) {
         titleEl.textContent = localCountdownState.title;
@@ -434,7 +470,9 @@
       size = parseFloat(size);
       if (isNaN(size)) size = 2;
       size += 2;
-      $('.reveal').css("font-size", size + "vw");
+      // Canvas do Reveal tem largura fixa 1920px (1vw em 1920px = 19.2px).
+      // Usar px no .reveal/.slides garante proporção idêntica no telão e no iframe miniatura.
+      $('.reveal, .reveal .slides').css("font-size", (size * 19.2).toFixed(1) + "px");
       setTimeout(fitTextToSlide, 50);
     }
 
@@ -1232,6 +1270,9 @@
 
     var resizeDimTimeout = null;
     window.addEventListener('resize', function() {
+      if (typeof Reveal !== 'undefined' && typeof Reveal.layout === 'function') {
+        Reveal.layout();
+      }
       fitTextToSlide();
       if (isExternalTelao) {
         if (resizeDimTimeout) clearTimeout(resizeDimTimeout);

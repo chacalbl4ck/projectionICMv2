@@ -1,5 +1,5 @@
 // =====================================================================
-// Projeção ICM v2.2.2 - Executável Desktop Autônomo (Servidor HTTP/SSE + UI Tray)
+// Projeção ICM v2.3 - Executável Desktop Autônomo (Servidor HTTP/SSE + UI Tray)
 // =====================================================================
 using System;
 using System.Collections.Generic;
@@ -25,11 +25,467 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Sistema de Projeção e Transmissão Litúrgica - Igreja Cristã Maranata")]
 [assembly: AssemblyProduct("Projeção ICM HTML5")]
 [assembly: AssemblyCompany("ICM - Leopoldina / MG")]
-[assembly: AssemblyVersion("2.2.2.0")]
-[assembly: AssemblyFileVersion("2.2.2.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 namespace ProjecaoICMDesktop
 {
+    public class ServerSettings
+    {
+        public int Port = 3000;
+        public bool PinEnabled = true;
+    }
+
+    public static class ServerSettingsManager
+    {
+        private const string FileName = "server_settings.json";
+
+        private static string GetAppDataPath()
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ProjecaoICM",
+                FileName);
+        }
+
+        private static ServerSettings TryReadFile(string filePath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return null;
+                string raw = File.ReadAllText(filePath, Encoding.UTF8);
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                Dictionary<string, object> dict = js.Deserialize<Dictionary<string, object>>(raw);
+                if (dict == null) return null;
+                ServerSettings s = new ServerSettings();
+                if (dict.ContainsKey("port"))
+                {
+                    int p = Convert.ToInt32(dict["port"]);
+                    if (p >= 1024 && p <= 65535) s.Port = p;
+                }
+                if (dict.ContainsKey("pinEnabled") && dict["pinEnabled"] is bool)
+                {
+                    s.PinEnabled = (bool)dict["pinEnabled"];
+                }
+                return s;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static ServerSettings LoadSettings(string webRoot, bool includeAppData)
+        {
+            string localPath = !string.IsNullOrEmpty(webRoot) ? Path.Combine(webRoot, FileName) : null;
+            string appDataPath = includeAppData ? GetAppDataPath() : null;
+
+            bool hasLocal = !string.IsNullOrEmpty(localPath) && File.Exists(localPath);
+            bool hasAppData = !string.IsNullOrEmpty(appDataPath) && File.Exists(appDataPath);
+
+            string chosen = null;
+            if (hasLocal && hasAppData)
+            {
+                chosen = (File.GetLastWriteTimeUtc(localPath) >= File.GetLastWriteTimeUtc(appDataPath)) ? localPath : appDataPath;
+            }
+            else if (hasLocal) chosen = localPath;
+            else if (hasAppData) chosen = appDataPath;
+
+            ServerSettings loaded = TryReadFile(chosen);
+            return loaded ?? new ServerSettings();
+        }
+
+        public static void SaveSettings(string webRoot, int port, bool pinEnabled, bool saveToAppData)
+        {
+            int safePort = (port >= 1024 && port <= 65535) ? port : 3000;
+            Dictionary<string, object> payload = new Dictionary<string, object>
+            {
+                { "port", safePort },
+                { "pinEnabled", pinEnabled },
+                { "updatedAt", DateTime.UtcNow.ToString("o") }
+            };
+            string json = new JavaScriptSerializer().Serialize(payload);
+
+            if (!string.IsNullOrEmpty(webRoot))
+            {
+                try
+                {
+                    if (!Directory.Exists(webRoot)) Directory.CreateDirectory(webRoot);
+                    File.WriteAllText(Path.Combine(webRoot, FileName), json, Encoding.UTF8);
+                }
+                catch { }
+            }
+
+            if (saveToAppData)
+            {
+                try
+                {
+                    string appPath = GetAppDataPath();
+                    string dir = Path.GetDirectoryName(appPath);
+                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(appPath, json, Encoding.UTF8);
+                }
+                catch { }
+            }
+        }
+    }
+
+    public class SystemFileLogger
+    {
+        private const int RetentionDays = 5;
+        private readonly string _logPath;
+        private readonly object _sync = new object();
+
+        public SystemFileLogger(string baseDir)
+        {
+            string dir = string.IsNullOrEmpty(baseDir) ? AppDomain.CurrentDomain.BaseDirectory : Path.GetFullPath(baseDir);
+            _logPath = Path.Combine(dir, "projecao_icm_log.txt");
+        }
+
+        public string LogPath { get { return _logPath; } }
+
+        private static string BuildHeader(DateTime utcNow)
+        {
+            return "# ===== PROJECAO ICM v2.3 - LOG DO SISTEMA =====\r\n" +
+                   "# LOG_CREATED_AT=" + utcNow.ToString("o") + "\r\n" +
+                   "# RECYCLE_DAYS=5\r\n";
+        }
+
+        public bool RecycleIfExpired()
+        {
+            lock (_sync)
+            {
+                try
+                {
+                    DateTime now = DateTime.UtcNow;
+                    string dir = Path.GetDirectoryName(_logPath);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                        Directory.CreateDirectory(dir);
+
+                    if (!File.Exists(_logPath))
+                    {
+                        File.WriteAllText(_logPath, BuildHeader(now), Encoding.UTF8);
+                        return false;
+                    }
+
+                    DateTime createdAt = File.GetCreationTimeUtc(_logPath);
+                    try
+                    {
+                        using (StreamReader sr = new StreamReader(_logPath, Encoding.UTF8))
+                        {
+                            for (int i = 0; i < 4; i++)
+                            {
+                                string line = sr.ReadLine();
+                                if (line == null) break;
+                                if (line.StartsWith("# LOG_CREATED_AT=", StringComparison.Ordinal))
+                                {
+                                    DateTime parsed;
+                                    if (DateTime.TryParse(line.Substring("# LOG_CREATED_AT=".Length).Trim(), null, System.Globalization.DateTimeStyles.RoundtripKind, out parsed))
+                                        createdAt = parsed.ToUniversalTime();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if ((now - createdAt).TotalDays >= RetentionDays)
+                    {
+                        File.WriteAllText(_logPath, BuildHeader(now) + "[" + now.ToString("o") + "] [INFO] [LOGGER] Log reciclado automaticamente apos 5 dias.\r\n", Encoding.UTF8);
+                        return true;
+                    }
+                    return false;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        public void Write(string level, string category, string message, string details)
+        {
+            lock (_sync)
+            {
+                try
+                {
+                    RecycleIfExpired();
+                    string lvl = string.IsNullOrEmpty(level) ? "INFO" : level.ToUpperInvariant();
+                    string cat = string.IsNullOrEmpty(category) ? "SYSTEM" : category.ToUpperInvariant();
+                    string msg = (message ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+                    string det = string.IsNullOrEmpty(details) ? "" : (" | " + details.Replace("\r", " ").Replace("\n", " ").Trim());
+                    string line = string.Format("[{0}] [{1}] [{2}] {3}{4}\r\n", DateTime.UtcNow.ToString("o"), lvl, cat, msg, det);
+                    File.AppendAllText(_logPath, line, Encoding.UTF8);
+                }
+                catch { }
+            }
+        }
+
+        public void Info(string category, string message, string details) { Write("INFO", category, message, details); }
+        public void Warn(string category, string message, string details) { Write("WARN", category, message, details); }
+        public void Error(string category, string message, string details) { Write("ERROR", category, message, details); }
+    }
+
+    public class UpdateCheckResult
+    {
+        public bool Ok;
+        public bool UpdateAvailable;
+        public string LocalSha;
+        public string RemoteSha;
+        public string CommitMessage;
+        public string CommitDate;
+        public string Error;
+    }
+
+    public class UpdateApplyResult
+    {
+        public bool Ok;
+        public int UpdatedFiles;
+        public string RemoteSha;
+        public bool RequiresExeSwap;
+        public string Error;
+    }
+
+    public static class SystemUpdater
+    {
+        public const string GithubOwner = "chacalbl4ck";
+        public const string GithubRepo = "projectionICMv2";
+        public const string GithubBranch = "main";
+
+        // Token fino armazenado criptografado com AES-256-CBC (nunca em texto plano)
+        private const string EmbeddedKeyB64 = "koWk4lwjWvDWOWPIMjFOQkqunPUoL6dW33jX855osQA=";
+        private const string EmbeddedIvB64 = "uI8x2JtIh9sUYWDpsxJDwQ==";
+        private const string EmbeddedTokenCipherB64 = "eX8zEOjP8rM1gaMKmgjhvc4k8OYPvMxNPeHTKk+GGWpvGIeNNWiB0xtR27LgBXPisKcO9S0pxqSw8lPVSzTyYXn6ashgAmz+F9gJQiKE9Iq/s+yUhiGT67cY3JFNiJL6";
+
+        static SystemUpdater()
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
+            }
+            catch { }
+        }
+
+        public static string DecryptEmbeddedToken()
+        {
+            byte[] key = Convert.FromBase64String(EmbeddedKeyB64);
+            byte[] iv = Convert.FromBase64String(EmbeddedIvB64);
+            byte[] cipher = Convert.FromBase64String(EmbeddedTokenCipherB64);
+            using (AesManaged aes = new AesManaged())
+            {
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = key;
+                aes.IV = iv;
+                using (MemoryStream ms = new MemoryStream(cipher))
+                using (CryptoStream cs = new CryptoStream(ms, aes.CreateDecryptor(), CryptoStreamMode.Read))
+                using (StreamReader sr = new StreamReader(cs, Encoding.UTF8))
+                {
+                    return sr.ReadToEnd().Trim();
+                }
+            }
+        }
+
+        public static bool IsPreservedRelativePath(string relPath)
+        {
+            if (string.IsNullOrEmpty(relPath)) return true;
+            string norm = relPath.Replace('\\', '/').TrimStart('/');
+            if (string.IsNullOrEmpty(norm) || norm.Contains("..")) return true;
+            string lower = norm.ToLowerInvariant();
+            if (lower == "data/data.json") return true;
+            if (lower == "projecao_icm_log.txt") return true;
+            if (lower == ".update_version.json") return true;
+            if (lower == "server_settings.json") return true;
+            if (lower == "updater_config.json") return true;
+            if (lower == ".active_port" || lower == ".bundle_version") return true;
+            if (lower.StartsWith(".git/", StringComparison.Ordinal) || lower == ".git") return true;
+            return false;
+        }
+
+        private static byte[] HttpGetBytes(string url, string bearerToken, string acceptHeader)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "GET";
+            req.UserAgent = "ProjecaoICM-Updater/2.3";
+            req.Accept = string.IsNullOrEmpty(acceptHeader) ? "application/vnd.github+json" : acceptHeader;
+            req.Timeout = 20000;
+            req.AllowAutoRedirect = true;
+            if (!string.IsNullOrEmpty(bearerToken))
+            {
+                req.Headers["Authorization"] = "Bearer " + bearerToken;
+                req.Headers["X-GitHub-Api-Version"] = "2022-11-28";
+            }
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (Stream rs = resp.GetResponseStream())
+            using (MemoryStream ms = new MemoryStream())
+            {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = rs.Read(buf, 0, buf.Length)) > 0)
+                    ms.Write(buf, 0, n);
+                return ms.ToArray();
+            }
+        }
+
+        public static UpdateCheckResult CheckForUpdates(string webRoot)
+        {
+            UpdateCheckResult res = new UpdateCheckResult();
+            try
+            {
+                string token = DecryptEmbeddedToken();
+                string url = string.Format("https://api.github.com/repos/{0}/{1}/commits/{2}", GithubOwner, GithubRepo, GithubBranch);
+                byte[] raw = HttpGetBytes(url, token, "application/vnd.github+json");
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                Dictionary<string, object> commit = js.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(raw));
+
+                string remoteSha = (commit != null && commit.ContainsKey("sha")) ? Convert.ToString(commit["sha"]) : "";
+                string commitMsg = "";
+                string commitDate = "";
+                if (commit != null && commit.ContainsKey("commit") && commit["commit"] is Dictionary<string, object>)
+                {
+                    Dictionary<string, object> cInfo = (Dictionary<string, object>)commit["commit"];
+                    if (cInfo.ContainsKey("message")) commitMsg = Convert.ToString(cInfo["message"]) ?? "";
+                    if (cInfo.ContainsKey("committer") && cInfo["committer"] is Dictionary<string, object>)
+                    {
+                        Dictionary<string, object> comm = (Dictionary<string, object>)cInfo["committer"];
+                        if (comm.ContainsKey("date")) commitDate = Convert.ToString(comm["date"]) ?? "";
+                    }
+                }
+
+                string localSha = "";
+                try
+                {
+                    string metaFile = Path.Combine(webRoot, ".update_version.json");
+                    if (File.Exists(metaFile))
+                    {
+                        Dictionary<string, object> meta = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(metaFile, Encoding.UTF8));
+                        if (meta != null && meta.ContainsKey("sha")) localSha = Convert.ToString(meta["sha"]) ?? "";
+                    }
+                }
+                catch { }
+
+                res.Ok = true;
+                res.LocalSha = localSha;
+                res.RemoteSha = remoteSha;
+                res.CommitMessage = commitMsg.Split('\n')[0].Trim();
+                res.CommitDate = commitDate;
+                res.UpdateAvailable = string.IsNullOrEmpty(localSha) || !string.Equals(localSha, remoteSha, StringComparison.OrdinalIgnoreCase);
+                return res;
+            }
+            catch (Exception ex)
+            {
+                res.Ok = false;
+                res.Error = ex.Message;
+                return res;
+            }
+        }
+
+        public static UpdateApplyResult DownloadAndApply(string webRoot, SystemFileLogger logger)
+        {
+            UpdateApplyResult res = new UpdateApplyResult();
+            try
+            {
+                UpdateCheckResult check = CheckForUpdates(webRoot);
+                if (!check.Ok)
+                {
+                    res.Error = check.Error;
+                    return res;
+                }
+
+                string token = DecryptEmbeddedToken();
+                string zipUrl = string.Format("https://api.github.com/repos/{0}/{1}/zipball/{2}", GithubOwner, GithubRepo, GithubBranch);
+                byte[] zipBytes = HttpGetBytes(zipUrl, token, "application/vnd.github+json");
+
+                string rootPrefix = Path.GetFullPath(webRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string selfExeName = Path.GetFileName(Application.ExecutablePath);
+                int updatedCount = 0;
+                bool swappedExe = false;
+
+                using (MemoryStream ms = new MemoryStream(zipBytes))
+                using (ZipArchive zip = new ZipArchive(ms, ZipArchiveMode.Read))
+                {
+                    foreach (ZipArchiveEntry entry in zip.Entries)
+                    {
+                        if (string.IsNullOrEmpty(entry.Name)) continue;
+                        string full = entry.FullName.Replace('\\', '/');
+                        int slash = full.IndexOf('/');
+                        if (slash <= 0 || slash + 1 >= full.Length) continue;
+                        string rel = full.Substring(slash + 1);
+                        if (IsPreservedRelativePath(rel)) continue;
+
+                        string destPath = Path.GetFullPath(Path.Combine(webRoot, rel.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!destPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+
+                        string parent = Path.GetDirectoryName(destPath);
+                        if (!Directory.Exists(parent)) Directory.CreateDirectory(parent);
+
+                        bool isRunningExe = string.Equals(rel, selfExeName, StringComparison.OrdinalIgnoreCase);
+                        string writeTarget = isRunningExe ? (destPath + ".new") : destPath;
+                        try
+                        {
+                            entry.ExtractToFile(writeTarget, true);
+                            updatedCount++;
+                            if (isRunningExe) swappedExe = true;
+                        }
+                        catch (Exception ioEx)
+                        {
+                            if (logger != null) logger.Warn("UPDATER", "Falha ao gravar arquivo atualizado", rel + " -> " + ioEx.Message);
+                        }
+                    }
+                }
+
+                string metaJson = new JavaScriptSerializer().Serialize(new Dictionary<string, object> {
+                    { "sha", check.RemoteSha },
+                    { "updatedAt", DateTime.UtcNow.ToString("o") }
+                });
+                File.WriteAllText(Path.Combine(webRoot, ".update_version.json"), metaJson, Encoding.UTF8);
+
+                if (logger != null)
+                {
+                    logger.Info("UPDATER", "Atualizacao concluida a partir do GitHub", string.Format("arquivos={0}, sha={1}", updatedCount, check.RemoteSha));
+                }
+
+                res.Ok = true;
+                res.UpdatedFiles = updatedCount;
+                res.RemoteSha = check.RemoteSha;
+                res.RequiresExeSwap = swappedExe;
+                return res;
+            }
+            catch (Exception ex)
+            {
+                if (logger != null) logger.Error("UPDATER", "Erro ao aplicar atualizacao do GitHub", ex.Message);
+                res.Ok = false;
+                res.Error = ex.Message;
+                return res;
+            }
+        }
+
+        public static void ScheduleRestart(string exePath, SystemFileLogger logger)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(exePath);
+                string newExe = exePath + ".new";
+                string cmdArgs;
+                if (File.Exists(newExe))
+                {
+                    cmdArgs = string.Format("/c ping 127.0.0.1 -n 3 > nul & move /y \"{0}\" \"{1}\" > nul & start \"\" \"{1}\"", newExe, exePath);
+                }
+                else
+                {
+                    cmdArgs = string.Format("/c ping 127.0.0.1 -n 3 > nul & start \"\" \"{0}\"", exePath);
+                }
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", cmdArgs);
+                psi.WorkingDirectory = dir;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                psi.CreateNoWindow = true;
+                Process.Start(psi);
+                if (logger != null) logger.Info("UPDATER", "Reinicio agendado apos atualizacao", exePath);
+            }
+            catch { }
+        }
+    }
     public class ParsedHttpRequest
     {
         public string Method;
@@ -66,6 +522,7 @@ namespace ProjecaoICMDesktop
 
         private readonly string _rootDir;
         private readonly string _rootPrefix;
+        private readonly SystemFileLogger _logger;
         private readonly object _sync = new object();
         private readonly List<Stream> _hostClients = new List<Stream>();
         private readonly List<Stream> _remoteClients = new List<Stream>();
@@ -74,6 +531,7 @@ namespace ProjecaoICMDesktop
         private Dictionary<string, object> _latestLibrary;
         private string _accessPin;
         private bool _pinEnabled;
+        private bool _persistAppDataSettings = true;
 
         private TcpListener _listener;
         private Thread _acceptThread;
@@ -82,12 +540,26 @@ namespace ProjecaoICMDesktop
 
         public Action OnStatusChanged;
 
+        public bool PersistAppDataSettings
+        {
+            get { return _persistAppDataSettings; }
+            set { _persistAppDataSettings = value; }
+        }
+
+        public SystemFileLogger Logger { get { return _logger; } }
+
         public ProjectionHttpServer(string rootDir, string fixedPin, bool pinEnabled)
+            : this(rootDir, fixedPin, pinEnabled, null)
+        {
+        }
+
+        public ProjectionHttpServer(string rootDir, string fixedPin, bool pinEnabled, SystemFileLogger logger)
         {
             _rootDir = Path.GetFullPath(rootDir);
             _rootPrefix = _rootDir.EndsWith(Path.DirectorySeparatorChar.ToString())
                 ? _rootDir
                 : _rootDir + Path.DirectorySeparatorChar;
+            _logger = logger ?? new SystemFileLogger(_rootDir);
             _pinEnabled = pinEnabled;
             _accessPin = string.IsNullOrEmpty(fixedPin) ? GeneratePin() : fixedPin;
 
@@ -146,12 +618,73 @@ namespace ProjecaoICMDesktop
 
         public void SetPinEnabled(bool enabled)
         {
+            int curPort;
             lock (_sync)
             {
                 _pinEnabled = enabled;
+                curPort = _port > 0 ? _port : 3000;
             }
+            ServerSettingsManager.SaveSettings(_rootDir, curPort, enabled, _persistAppDataSettings);
+            if (_logger != null) _logger.Info("AUTH", "Estado do PIN Wi-Fi alterado pelo servidor", "pinEnabled=" + enabled);
             NotifyHostStatus();
             RaiseStatusChanged();
+        }
+
+        public bool RestartPort(int newPort, out string errorMsg)
+        {
+            errorMsg = null;
+            if (newPort < 1024 || newPort > 65535)
+            {
+                errorMsg = "Porta inválida. Escolha um valor entre 1024 e 65535.";
+                return false;
+            }
+
+            if (_running && _port == newPort)
+            {
+                ServerSettingsManager.SaveSettings(_rootDir, newPort, _pinEnabled, _persistAppDataSettings);
+                return true;
+            }
+
+            int oldPort = _port > 0 ? _port : 3000;
+            TcpListener testListener = null;
+            try
+            {
+                // Testa disponibilidade da nova porta antes de interromper o servidor atual
+                testListener = new TcpListener(IPAddress.Any, newPort);
+                testListener.Start();
+            }
+            catch (Exception ex)
+            {
+                if (testListener != null) try { testListener.Stop(); } catch { }
+                errorMsg = "Porta " + newPort + " indisponível: " + ex.Message;
+                if (_logger != null) _logger.Warn("SERVER", "Falha ao alterar porta do servidor", errorMsg);
+                return false;
+            }
+
+            try
+            {
+                Stop();
+                Thread.Sleep(80);
+                _listener = testListener;
+                _port = newPort;
+                _running = true;
+                _acceptThread = new Thread(AcceptLoop);
+                _acceptThread.IsBackground = true;
+                _acceptThread.Start();
+
+                ServerSettingsManager.SaveSettings(_rootDir, _port, _pinEnabled, _persistAppDataSettings);
+                if (_logger != null) _logger.Info("SERVER", "Porta do servidor alterada com sucesso", string.Format("de {0} para {1}", oldPort, _port));
+                NotifyHostStatus();
+                RaiseStatusChanged();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { testListener.Stop(); } catch { }
+                try { Start(oldPort); } catch { }
+                errorMsg = "Erro ao reiniciar servidor na porta " + newPort + ": " + ex.Message;
+                return false;
+            }
         }
 
         private static string GeneratePin()
@@ -345,10 +878,16 @@ namespace ProjecaoICMDesktop
                     JavaScriptSerializer js = CreateSerializer();
                     string rawJson = req.BodyBytes != null && req.BodyBytes.Length > 0 ? Encoding.UTF8.GetString(req.BodyBytes) : "{}";
                     Dictionary<string, object> body = js.Deserialize<Dictionary<string, object>>(rawJson) ?? new Dictionary<string, object>();
+                    bool pinToggled = false;
+                    bool newPinEnabled = _pinEnabled;
                     lock (_sync)
                     {
                         if (body.ContainsKey("pinEnabled") && body["pinEnabled"] is bool)
+                        {
                             _pinEnabled = (bool)body["pinEnabled"];
+                            newPinEnabled = _pinEnabled;
+                            pinToggled = true;
+                        }
                         object regObj;
                         bool regen = body.TryGetValue("regenerate", out regObj) && regObj is bool && (bool)regObj;
                         if (regen)
@@ -361,6 +900,11 @@ namespace ProjecaoICMDesktop
                             if (Regex.IsMatch(candidatePin, @"^\d{4,6}$"))
                                 _accessPin = candidatePin;
                         }
+                    }
+                    if (pinToggled)
+                    {
+                        ServerSettingsManager.SaveSettings(_rootDir, _port > 0 ? _port : 3000, newPinEnabled, _persistAppDataSettings);
+                        if (_logger != null) _logger.Info("AUTH", "Estado do PIN Wi-Fi alterado via painel web", "pinEnabled=" + newPinEnabled);
                     }
                     NotifyHostStatus();
                     RaiseStatusChanged();
@@ -376,6 +920,84 @@ namespace ProjecaoICMDesktop
                     SendJson(stream, 400, new Dictionary<string, object> {
                         { "ok", false }, { "error", "Dados inválidos." }
                     });
+                }
+                return;
+            }
+
+            if (pathName == "/api/log" && req.Method == "POST")
+            {
+                if (!isLocalHost && !IsRemoteAuthorized(req))
+                {
+                    SendJson(stream, 401, new Dictionary<string, object> {
+                        { "ok", false }, { "pinRequired", true }
+                    });
+                    return;
+                }
+                try
+                {
+                    JavaScriptSerializer js = CreateSerializer();
+                    string rawJson = req.BodyBytes != null && req.BodyBytes.Length > 0 ? Encoding.UTF8.GetString(req.BodyBytes) : "{}";
+                    Dictionary<string, object> body = js.Deserialize<Dictionary<string, object>>(rawJson) ?? new Dictionary<string, object>();
+                    string level = body.ContainsKey("level") ? Convert.ToString(body["level"]) : "INFO";
+                    string category = body.ContainsKey("category") ? Convert.ToString(body["category"]) : "CLIENT";
+                    string message = body.ContainsKey("message") ? Convert.ToString(body["message"]) : "";
+                    string details = body.ContainsKey("details") ? Convert.ToString(body["details"]) : "";
+                    if (_logger != null) _logger.Write(level, category, message, details);
+                    SendJson(stream, 200, new Dictionary<string, object> { { "ok", true } });
+                }
+                catch
+                {
+                    SendJson(stream, 400, new Dictionary<string, object> { { "ok", false }, { "error", "Log inválido." } });
+                }
+                return;
+            }
+
+            if (pathName == "/api/update/check" && req.Method == "GET")
+            {
+                if (!isLocalHost)
+                {
+                    SendJson(stream, 403, new Dictionary<string, object> { { "ok", false }, { "error", "Acesso local obrigatório." } });
+                    return;
+                }
+                UpdateCheckResult chk = SystemUpdater.CheckForUpdates(_rootDir);
+                if (chk.Ok)
+                {
+                    SendJson(stream, 200, new Dictionary<string, object> {
+                        { "ok", true },
+                        { "updateAvailable", chk.UpdateAvailable },
+                        { "localSha", chk.LocalSha ?? "" },
+                        { "remoteSha", chk.RemoteSha ?? "" },
+                        { "message", chk.CommitMessage ?? "" },
+                        { "date", chk.CommitDate ?? "" }
+                    });
+                }
+                else
+                {
+                    SendJson(stream, 500, new Dictionary<string, object> { { "ok", false }, { "error", chk.Error ?? "Falha ao checar atualizações." } });
+                }
+                return;
+            }
+
+            if (pathName == "/api/update/apply" && req.Method == "POST")
+            {
+                if (!isLocalHost)
+                {
+                    SendJson(stream, 403, new Dictionary<string, object> { { "ok", false }, { "error", "Acesso local obrigatório." } });
+                    return;
+                }
+                UpdateApplyResult appRes = SystemUpdater.DownloadAndApply(_rootDir, _logger);
+                if (appRes.Ok)
+                {
+                    SendJson(stream, 200, new Dictionary<string, object> {
+                        { "ok", true },
+                        { "updatedFiles", appRes.UpdatedFiles },
+                        { "sha", appRes.RemoteSha ?? "" },
+                        { "requiresExeSwap", appRes.RequiresExeSwap }
+                    });
+                }
+                else
+                {
+                    SendJson(stream, 500, new Dictionary<string, object> { { "ok", false }, { "error", appRes.Error ?? "Falha ao atualizar." } });
                 }
                 return;
             }
@@ -773,6 +1395,7 @@ namespace ProjecaoICMDesktop
         {
             string reqPath = req.PathName;
             if (string.IsNullOrEmpty(reqPath) || reqPath == "/") reqPath = "/index.html";
+            if (string.Equals(reqPath, "/favicon.ico", StringComparison.OrdinalIgnoreCase)) reqPath = "/imagens/ProjecaoICM.ico";
             string relPath = reqPath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
 
             string resolved;
@@ -796,7 +1419,8 @@ namespace ProjecaoICMDesktop
             string ext = Path.GetExtension(resolved).ToLowerInvariant();
             string relLower = resolved.Substring(_rootPrefix.Length).ToLowerInvariant();
             if (baseName.StartsWith(".") || relLower.StartsWith("desktop" + Path.DirectorySeparatorChar) || relLower.StartsWith(".git") ||
-                baseName == "server.js" || baseName == "iniciar_com_wifi.bat" || ext == ".exe" || ext == ".cs" || ext == ".ps1")
+                baseName == "server.js" || baseName == "iniciar_com_wifi.bat" || baseName == "server_settings.json" ||
+                baseName == "updater_config.json" || baseName == "projecao_icm_log.txt" || ext == ".exe" || ext == ".cs" || ext == ".ps1")
             {
                 SendText(stream, 403, "Acesso restrito");
                 return;
@@ -804,6 +1428,7 @@ namespace ProjecaoICMDesktop
 
             if (!File.Exists(resolved))
             {
+                if (_logger != null) _logger.Warn("HTTP", "Arquivo estático não encontrado (404)", reqPath);
                 SendText(stream, 404, "Arquivo não encontrado");
                 return;
             }
@@ -1394,9 +2019,14 @@ namespace ProjecaoICMDesktop
         private readonly TextBox _txtWifiUrl;
         private readonly TextBox _txtObsUrl;
         private readonly Button _btnTogglePin;
+        private readonly NumericUpDown _numPort;
+        private readonly Button _btnApplyPort;
         private readonly PictureBox _picQr;
         private PictureBox _picLogo;
         private readonly ComboBox _cmbIps;
+        private readonly Label _lblUpdateStatus;
+        private readonly Button _btnCheckUpdate;
+        private readonly Button _btnApplyUpdate;
         private string _currentWifiUrl;
         private string _lastQrUrl;
         private bool _updatingIps;
@@ -1412,18 +2042,18 @@ namespace ProjecaoICMDesktop
             _server = server;
             _webRoot = webRoot;
 
-            this.Text = "Projeção ICM v2.2.2";
+            this.Text = "Projeção ICM v2.3";
             this.Icon = appIcon;
             this.ShowInTaskbar = true;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.ClientSize = new Size(740, 430);
+            this.ClientSize = new Size(740, 492);
             this.BackColor = Color.FromArgb(14, 24, 48);
             this.ForeColor = Color.White;
             this.Font = new Font("Segoe UI", 9.5f);
 
-            // Cabeçalho com Logo Oficial da ICM
+            // Cabeçalho com Logo Oficial da ICM + Controle de Porta HTTP
             Panel header = new Panel();
             header.Dock = DockStyle.Top;
             header.Height = 76;
@@ -1437,7 +2067,7 @@ namespace ProjecaoICMDesktop
             if (appIcon != null) picLogo.Image = appIcon.ToBitmap();
 
             Label lblTitle = new Label();
-            lblTitle.Text = "Projeção ICM HTML5  v2.2.2";
+            lblTitle.Text = "Projeção ICM HTML5  v2.3";
             lblTitle.Font = new Font("Segoe UI", 13.5f, FontStyle.Bold);
             lblTitle.ForeColor = Color.FromArgb(251, 191, 36);
             lblTitle.AutoSize = true;
@@ -1450,9 +2080,26 @@ namespace ProjecaoICMDesktop
             _lblStatus.AutoSize = true;
             _lblStatus.Location = new Point(82, 42);
 
-            header.Controls.Add(picLogo);
-            header.Controls.Add(lblTitle);
-            header.Controls.Add(_lblStatus);
+            Label lblPortCaption = new Label();
+            lblPortCaption.Text = "Porta:";
+            lblPortCaption.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            lblPortCaption.ForeColor = Color.FromArgb(203, 213, 225);
+            lblPortCaption.AutoSize = true;
+            lblPortCaption.Location = new Point(512, 27);
+
+            _numPort = new NumericUpDown();
+            _numPort.Minimum = 1024;
+            _numPort.Maximum = 65535;
+            _numPort.Value = (_server.Port >= 1024 && _server.Port <= 65535) ? _server.Port : 3000;
+            _numPort.Location = new Point(558, 24);
+            _numPort.Size = new Size(72, 26);
+            _numPort.BackColor = Color.FromArgb(30, 41, 59);
+            _numPort.ForeColor = Color.White;
+
+            _btnApplyPort = MakeButton("Aplicar", 636, 23, 84, 28, Color.FromArgb(37, 99, 235));
+            _btnApplyPort.Click += delegate { ApplyPortChange(); };
+
+            header.Controls.AddRange(new Control[] { picLogo, lblTitle, _lblStatus, lblPortCaption, _numPort, _btnApplyPort });
             this.Controls.Add(header);
 
             // Área Principal
@@ -1536,22 +2183,22 @@ namespace ProjecaoICMDesktop
 
             this.Controls.AddRange(new Control[] { btnTelao, btnFolder, btnHideTray, btnClose });
 
-            // Painel direito dedicado ao QR Code Wi-Fi
+            // Painel direito dedicado ao QR Code Wi-Fi (dimensões ajustadas para texto sem truncamento)
             Panel qrCard = new Panel();
-            qrCard.Location = new Point(508, 92);
-            qrCard.Size = new Size(214, 314);
+            qrCard.Location = new Point(508, 86);
+            qrCard.Size = new Size(214, 322);
             qrCard.BackColor = Color.FromArgb(24, 38, 72);
 
             Label lblQrTitle = new Label();
             lblQrTitle.Text = "QR Code Wi-Fi (Celular)";
-            lblQrTitle.Location = new Point(0, 8);
-            lblQrTitle.Size = new Size(214, 24);
+            lblQrTitle.Location = new Point(0, 6);
+            lblQrTitle.Size = new Size(214, 22);
             lblQrTitle.TextAlign = ContentAlignment.MiddleCenter;
             lblQrTitle.ForeColor = Color.FromArgb(251, 191, 36);
             lblQrTitle.Font = new Font("Segoe UI", 9.8f, FontStyle.Bold);
 
             Panel qrWrap = new Panel();
-            qrWrap.Location = new Point(12, 36);
+            qrWrap.Location = new Point(12, 30);
             qrWrap.Size = new Size(190, 190);
             qrWrap.BackColor = Color.White;
 
@@ -1562,7 +2209,7 @@ namespace ProjecaoICMDesktop
             qrWrap.Controls.Add(_picQr);
 
             _cmbIps = new ComboBox();
-            _cmbIps.Location = new Point(12, 234);
+            _cmbIps.Location = new Point(12, 226);
             _cmbIps.Size = new Size(190, 26);
             _cmbIps.DropDownStyle = ComboBoxStyle.DropDownList;
             _cmbIps.BackColor = Color.FromArgb(30, 41, 59);
@@ -1573,25 +2220,49 @@ namespace ProjecaoICMDesktop
             };
 
             Label lblQrHint = new Label();
-            lblQrHint.Text = "Conecte o celular na mesma rede Wi-Fi\ne aponte a câmera para controlar ao vivo.";
-            lblQrHint.Location = new Point(8, 266);
-            lblQrHint.Size = new Size(198, 42);
+            lblQrHint.Text = "Conecte o celular na mesma rede Wi-Fi e aponte a câmera para controlar.";
+            lblQrHint.Location = new Point(8, 256);
+            lblQrHint.Size = new Size(198, 56);
             lblQrHint.TextAlign = ContentAlignment.TopCenter;
             lblQrHint.ForeColor = Color.FromArgb(203, 213, 225);
-            lblQrHint.Font = new Font("Segoe UI", 8.2f);
+            lblQrHint.Font = new Font("Segoe UI", 8.0f);
 
             qrCard.Controls.AddRange(new Control[] { lblQrTitle, qrWrap, _cmbIps, lblQrHint });
             this.Controls.Add(qrCard);
+
+            // Painel inferior exclusivo de Atualização do Servidor (GitHub)
+            Panel updatePanel = new Panel();
+            updatePanel.Location = new Point(18, 418);
+            updatePanel.Size = new Size(704, 58);
+            updatePanel.BackColor = Color.FromArgb(24, 38, 72);
+
+            _lblUpdateStatus = new Label();
+            _lblUpdateStatus.Text = "Atualização GitHub (chacalbl4ck/projectionICMv2) — data.json preservado";
+            _lblUpdateStatus.Location = new Point(12, 8);
+            _lblUpdateStatus.Size = new Size(424, 42);
+            _lblUpdateStatus.ForeColor = Color.FromArgb(203, 213, 225);
+            _lblUpdateStatus.Font = new Font("Segoe UI", 8.5f);
+            _lblUpdateStatus.TextAlign = ContentAlignment.MiddleLeft;
+
+            _btnCheckUpdate = MakeButton("Checar Atualização", 442, 13, 134, 32, Color.FromArgb(14, 116, 144));
+            _btnCheckUpdate.Click += delegate { RunCheckUpdateAsync(); };
+
+            _btnApplyUpdate = MakeButton("Atualizar & Reiniciar", 582, 13, 112, 32, Color.FromArgb(21, 128, 61));
+            _btnApplyUpdate.Click += delegate { RunApplyUpdateAsync(); };
+
+            updatePanel.Controls.AddRange(new Control[] { _lblUpdateStatus, _btnCheckUpdate, _btnApplyUpdate });
+            this.Controls.Add(updatePanel);
 
             // Ícone na bandeja do sistema (System Tray) vinculado a Container + TaskbarCreated
             Icon safeTrayIcon = trayIconImg ?? appIcon ?? SystemIcons.Application;
             _trayIcon = new NotifyIcon(_components);
             _trayIcon.Icon = safeTrayIcon;
-            _trayIcon.Text = string.Format("Projeção ICM v2.2.2 (Porta {0})", _server.Port);
+            _trayIcon.Text = string.Format("Projeção ICM v2.3 (Porta {0})", _server.Port);
 
             ContextMenuStrip menu = new ContextMenuStrip(_components);
             menu.Items.Add("Abrir Painel de Controle", null, delegate { LaunchBrowser(_txtPanelUrl.Text); });
             menu.Items.Add("Abrir Telão", null, delegate { LaunchBrowser(string.Format("http://localhost:{0}/view.html", _server.Port)); });
+            menu.Items.Add("Checar Atualização (GitHub)", null, delegate { RestoreWindow(); RunCheckUpdateAsync(); });
             menu.Items.Add("Mostrar Janela do Servidor", null, delegate { RestoreWindow(); });
             menu.Items.Add("Ocultar na Bandeja", null, delegate { HideToTray(); });
             menu.Items.Add(new ToolStripSeparator());
@@ -1773,7 +2444,7 @@ namespace ProjecaoICMDesktop
             this.Hide();
             try
             {
-                _trayIcon.ShowBalloonTip(3000, "Projeção ICM v2.2.2", "Servidor ativo na bandeja do sistema (próximo ao relógio ou em ^).", ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(3000, "Projeção ICM v2.3", "Servidor ativo na bandeja do sistema (próximo ao relógio ou em ^).", ToolTipIcon.Info);
             }
             catch { }
         }
@@ -1833,10 +2504,123 @@ namespace ProjecaoICMDesktop
 
             _lblPin.Text = pinOn ? ("PIN Wi-Fi: " + pin) : "PIN Wi-Fi: Desativado";
             _btnTogglePin.Text = pinOn ? "Desativar PIN" : "Ativar PIN";
+            _lblStatus.Text = string.Format("● Servidor local ativo na porta {0}", _server.Port);
+            _txtPanelUrl.Text = string.Format("http://localhost:{0}/index.html", _server.Port);
+            _txtObsUrl.Text = string.Format("http://localhost:{0}/obs.html", _server.Port);
+            if (_trayIcon != null) _trayIcon.Text = string.Format("Projeção ICM v2.3 (Porta {0})", _server.Port);
+            if (_numPort != null && _numPort.Value != _server.Port && _server.Port >= 1024 && _server.Port <= 65535)
+                _numPort.Value = _server.Port;
             int count = _server.RemotesCount;
             string mobileTxt = count == 0 ? "Nenhum celular conectado" : (count == 1 ? "1 celular conectado" : count + " celulares conectados");
             string hostTxt = _server.HostConnected ? "Painel conectado" : "Aguardando painel";
             _lblWifiCount.Text = string.Format("{0} • {1}", mobileTxt, hostTxt);
+        }
+
+        private void ApplyPortChange()
+        {
+            int targetPort = (int)_numPort.Value;
+            string errMsg;
+            if (_server.RestartPort(targetPort, out errMsg))
+            {
+                try
+                {
+                    string portFile = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "ProjecaoICM",
+                        ".active_port");
+                    Directory.CreateDirectory(Path.GetDirectoryName(portFile));
+                    File.WriteAllText(portFile, _server.Port.ToString());
+                }
+                catch { }
+                RefreshStatusUi();
+                MessageBox.Show(
+                    string.Format("Porta do servidor alterada e salva com sucesso para {0}.\nO endereço agora é http://localhost:{0}/index.html", _server.Port),
+                    "Porta Alterada",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
+            else
+            {
+                MessageBox.Show(errMsg ?? "Não foi possível alterar a porta.", "Projeção ICM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (_server.Port >= 1024 && _server.Port <= 65535) _numPort.Value = _server.Port;
+            }
+        }
+
+        private void RunCheckUpdateAsync()
+        {
+            _btnCheckUpdate.Enabled = false;
+            _btnApplyUpdate.Enabled = false;
+            _lblUpdateStatus.ForeColor = Color.FromArgb(251, 191, 36);
+            _lblUpdateStatus.Text = "Verificando atualizações no GitHub...";
+
+            ThreadPool.QueueUserWorkItem(delegate {
+                UpdateCheckResult chk = SystemUpdater.CheckForUpdates(_webRoot);
+                if (this.IsDisposed || !this.IsHandleCreated) return;
+                try
+                {
+                    this.BeginInvoke((MethodInvoker)delegate {
+                        _btnCheckUpdate.Enabled = true;
+                        _btnApplyUpdate.Enabled = true;
+                        if (!chk.Ok)
+                        {
+                            _lblUpdateStatus.ForeColor = Color.FromArgb(248, 113, 113);
+                            _lblUpdateStatus.Text = "Erro ao checar GitHub: " + chk.Error;
+                        }
+                        else if (chk.UpdateAvailable)
+                        {
+                            _lblUpdateStatus.ForeColor = Color.FromArgb(52, 211, 153);
+                            string shortSha = !string.IsNullOrEmpty(chk.RemoteSha) && chk.RemoteSha.Length >= 7 ? chk.RemoteSha.Substring(0, 7) : chk.RemoteSha;
+                            _lblUpdateStatus.Text = string.Format("Nova versão disponível ({0}): {1}", shortSha, chk.CommitMessage);
+                        }
+                        else
+                        {
+                            _lblUpdateStatus.ForeColor = Color.FromArgb(148, 163, 184);
+                            _lblUpdateStatus.Text = "Sistema já está atualizado na última versão do repositório.";
+                        }
+                    });
+                }
+                catch { }
+            });
+        }
+
+        private void RunApplyUpdateAsync()
+        {
+            DialogResult confirm = MessageBox.Show(
+                "Deseja baixar os arquivos mais recentes de chacalbl4ck/projectionICMv2 e reiniciar o sistema?\n\nSeu acervo (data/data.json), configurações e logs serão preservados.",
+                "Atualizar Sistema",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+            if (confirm != DialogResult.Yes) return;
+
+            _btnCheckUpdate.Enabled = false;
+            _btnApplyUpdate.Enabled = false;
+            _lblUpdateStatus.ForeColor = Color.FromArgb(251, 191, 36);
+            _lblUpdateStatus.Text = "Baixando atualização e substituindo arquivos (preservando data.json)...";
+
+            ThreadPool.QueueUserWorkItem(delegate {
+                UpdateApplyResult appRes = SystemUpdater.DownloadAndApply(_webRoot, _server.Logger);
+                if (this.IsDisposed || !this.IsHandleCreated) return;
+                try
+                {
+                    this.BeginInvoke((MethodInvoker)delegate {
+                        if (appRes.Ok)
+                        {
+                            _lblUpdateStatus.ForeColor = Color.FromArgb(52, 211, 153);
+                            _lblUpdateStatus.Text = string.Format("Atualizado ({0} arquivos). Reiniciando servidor...", appRes.UpdatedFiles);
+                            SystemUpdater.ScheduleRestart(Application.ExecutablePath, _server.Logger);
+                            Application.Exit();
+                        }
+                        else
+                        {
+                            _btnCheckUpdate.Enabled = true;
+                            _btnApplyUpdate.Enabled = true;
+                            _lblUpdateStatus.ForeColor = Color.FromArgb(248, 113, 113);
+                            _lblUpdateStatus.Text = "Erro na atualização: " + appRes.Error;
+                        }
+                    });
+                }
+                catch { }
+            });
         }
 
         private static Label MakeSectionLabel(string text, int x, int y)
@@ -1890,7 +2674,7 @@ namespace ProjecaoICMDesktop
 
     static class Program
     {
-        private const string BundleVersion = "2.2.2";
+        private const string BundleVersion = "2.3";
 
         [STAThread]
         static int Main(string[] args)
@@ -1936,10 +2720,22 @@ namespace ProjecaoICMDesktop
                 Application.SetCompatibleTextRenderingDefault(false);
 
                 string webRoot = ResolveWebRoot();
-                ProjectionHttpServer server = new ProjectionHttpServer(webRoot, null, true);
+                SystemFileLogger sysLogger = new SystemFileLogger(webRoot);
+                sysLogger.RecycleIfExpired();
+
+                Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs te) {
+                    sysLogger.Error("UI_EXCEPTION", "Exceção não tratada na interface Windows Forms", te.Exception != null ? te.Exception.ToString() : "");
+                };
+                AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs ue) {
+                    sysLogger.Error("DOMAIN_EXCEPTION", "Exceção fatal no AppDomain", ue.ExceptionObject != null ? ue.ExceptionObject.ToString() : "");
+                };
+
+                ServerSettings settings = ServerSettingsManager.LoadSettings(webRoot, true);
+                ProjectionHttpServer server = new ProjectionHttpServer(webRoot, null, settings.PinEnabled, sysLogger);
                 try
                 {
-                    server.Start(3000);
+                    server.Start(settings.Port);
+                    sysLogger.Info("SERVER", "Servidor desktop v2.3 iniciado", string.Format("porta={0}, pinEnabled={1}, webRoot={2}", server.Port, settings.PinEnabled, webRoot));
                     try
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(portFile));
@@ -1949,8 +2745,9 @@ namespace ProjecaoICMDesktop
                 }
                 catch (Exception ex)
                 {
+                    sysLogger.Error("SERVER", "Falha crítica ao iniciar servidor HTTP", ex.Message);
                     MessageBox.Show(
-                        "Não foi possível iniciar o servidor local na porta 3000.\n\nDetalhe: " + ex.Message,
+                        "Não foi possível iniciar o servidor local na porta " + settings.Port + ".\n\nDetalhe: " + ex.Message,
                         "Projeção ICM",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error);
@@ -2146,8 +2943,8 @@ namespace ProjecaoICMDesktop
                 Icon winLarge = LoadEmbeddedAppIcon(new Size(48, 48));
                 AssertTrue(winLarge != null && winLarge.Width == 48 && winLarge.Height == 48, "app_icon.ico 48x48 inválido");
                 AssertTrue(MainForm.IsOwnNotifyIconEntry(@"C:\Apps\ProjecaoICM.exe", "Outro", @"C:\Apps\ProjecaoICM.exe"), "IsOwnNotifyIconEntry exact failed");
-                AssertTrue(MainForm.IsOwnNotifyIconEntry(@"{6D809377}\ProjecaoICM\ProjecaoICM.exe", "Projeção ICM v2.2.2", @"C:\Apps\ProjecaoICM.exe"), "IsOwnNotifyIconEntry knownfolder failed");
-                AssertTrue(!MainForm.IsOwnNotifyIconEntry(@"C:\Apps\AnyDesk.exe", "Projeção ICM v2.2.2", @"C:\Apps\ProjecaoICM.exe"), "IsOwnNotifyIconEntry false positive");
+                AssertTrue(MainForm.IsOwnNotifyIconEntry(@"{6D809377}\ProjecaoICM\ProjecaoICM.exe", "Projeção ICM v2.3", @"C:\Apps\ProjecaoICM.exe"), "IsOwnNotifyIconEntry knownfolder failed");
+                AssertTrue(!MainForm.IsOwnNotifyIconEntry(@"C:\Apps\AnyDesk.exe", "Projeção ICM v2.3", @"C:\Apps\ProjecaoICM.exe"), "IsOwnNotifyIconEntry false positive");
                 Console.WriteLine("   PASS: Icones embutidos OK (Tray=" + trayCrisp.Width + "x" + trayCrisp.Height + ", Win=" + winLarge.Width + "x" + winLarge.Height + ")");
 
                 Console.WriteLine("2) Verificando recurso app_bundle.zip e extração portátil...");
@@ -2226,6 +3023,24 @@ namespace ProjecaoICMDesktop
                         AssertTrue(rOld.StartsWith("HTTP/1.1 401"), "PIN antigo deveria falhar");
                         string rNew = DispatchMockHttp(srv, "GET", "/api/remote-check?pin=9191", "192.168.1.50", null, null, false);
                         AssertTrue(rNew.StartsWith("HTTP/1.1 200"), "Novo PIN deveria funcionar");
+
+                        // Testa logger de arquivo (5 dias) + rota /api/log + /favicon.ico + bloqueio server_settings.json
+                        srv.PersistAppDataSettings = false;
+                        string rFavicon = DispatchMockHttp(srv, "GET", "/favicon.ico", "127.0.0.1", null, null, false);
+                        AssertTrue(rFavicon.StartsWith("HTTP/1.1 200"), "/favicon.ico deveria servir ProjecaoICM.ico");
+
+                        string rPostLog = DispatchMockHttp(srv, "POST", "/api/log", "127.0.0.1", null, "{\"level\":\"ERROR\",\"category\":\"SELFTEST\",\"message\":\"Teste de gravacao\"}", false);
+                        AssertTrue(rPostLog.StartsWith("HTTP/1.1 200"), "POST /api/log falhou");
+                        AssertTrue(File.Exists(srv.Logger.LogPath) && File.ReadAllText(srv.Logger.LogPath).Contains("[SELFTEST] Teste de gravacao"), "Log não persistido em projecao_icm_log.txt");
+
+                        // Simula PIN desativado persistido
+                        string rPinDisable = DispatchMockHttp(srv, "POST", "/api/pin", "127.0.0.1", null, "{\"pinEnabled\":false}", false);
+                        AssertTrue(rPinDisable.StartsWith("HTTP/1.1 200") && rPinDisable.Contains("\"pinEnabled\":false"), "Desativar PIN falhou");
+                        ServerSettings loadedSettings = ServerSettingsManager.LoadSettings(tempRoot, false);
+                        AssertTrue(!loadedSettings.PinEnabled, "PIN desativado deveria persistir em server_settings.json");
+
+                        string rBlockSettings = DispatchMockHttp(srv, "GET", "/server_settings.json", "127.0.0.1", null, null, false);
+                        AssertTrue(rBlockSettings.StartsWith("HTTP/1.1 403"), "server_settings.json deveria ficar bloqueado no HTTP");
                     }
                     Console.WriteLine("   PASS: Todas as rotas HTTP/SSE do executável validadas.");
 
@@ -2240,6 +3055,32 @@ namespace ProjecaoICMDesktop
                         AssertTrue(qBmp.GetPixel(0, 0).R == 255 && qBmp.GetPixel(0, 0).G == 255, "Quiet zone QR deveria ser branca");
                     }
                     Console.WriteLine("   PASS: QR Code offline renderizado (" + qn + "x" + qn + " modulos).");
+
+                    Console.WriteLine("5) Testando token criptografado, preservação de data.json e reciclagem de log (5 dias)...");
+                    string decToken = SystemUpdater.DecryptEmbeddedToken();
+                    using (SHA256 sha = SHA256.Create())
+                    {
+                        byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(decToken));
+                        StringBuilder hex = new StringBuilder();
+                        foreach (byte b in h) hex.Append(b.ToString("x2"));
+                        AssertTrue(string.Equals(hex.ToString(), "aee7d9d1c996c96069e8f1920ee67fd462cc81e256779b0a840aaa591cc5d259", StringComparison.OrdinalIgnoreCase), "SHA-256 do token descriptografado inválido");
+                    }
+                    AssertTrue(SystemUpdater.IsPreservedRelativePath("data/data.json"), "data/data.json deveria ser preservado");
+                    AssertTrue(SystemUpdater.IsPreservedRelativePath("server_settings.json"), "server_settings.json deveria ser preservado");
+                    AssertTrue(SystemUpdater.IsPreservedRelativePath("projecao_icm_log.txt"), "projecao_icm_log.txt deveria ser preservado");
+                    AssertTrue(!SystemUpdater.IsPreservedRelativePath("index.html"), "index.html deve ser atualizável");
+
+                    string recycleLogDir = Path.Combine(tempRoot, "recycle_test");
+                    SystemFileLogger expLogger = new SystemFileLogger(recycleLogDir);
+                    Directory.CreateDirectory(recycleLogDir);
+                    File.WriteAllText(expLogger.LogPath, "# ===== PROJECAO ICM v2.3 =====\r\n# LOG_CREATED_AT=" + DateTime.UtcNow.AddDays(-6).ToString("o") + "\r\n# RECYCLE_DAYS=5\r\nantigo\r\n", Encoding.UTF8);
+                    bool recycled = expLogger.RecycleIfExpired();
+                    AssertTrue(recycled && !File.ReadAllText(expLogger.LogPath).Contains("antigo"), "Log com > 5 dias deveria ser reciclado");
+
+                    ServerSettingsManager.SaveSettings(tempRoot, 3155, false, false);
+                    ServerSettings reRead = ServerSettingsManager.LoadSettings(tempRoot, false);
+                    AssertTrue(reRead.Port == 3155 && !reRead.PinEnabled, "Persistência de porta e PIN falhou");
+                    Console.WriteLine("   PASS: Updater seguro, log 5 dias e configurações persistentes validados.");
                 }
                 finally
                 {

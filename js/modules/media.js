@@ -40,6 +40,7 @@ function obterIdsMidiasEmUso() {
             if (!item) return;
             if (item.id) inUse.add(item.id);
             if (item.mediaId) inUse.add(item.mediaId);
+            if (item.mediaItem && item.mediaItem.id) inUse.add(item.mediaItem.id);
         });
     }
     if (window.currentViewerMediaId) {
@@ -1125,7 +1126,7 @@ async function exibirVisualizadorMidia(mediaItem, tipo, itemId, folderId) {
     var imgEl = document.getElementById('mediaViewerImg');
 
     if (isVid) {
-        $(imgEl).hide().attr('src', '');
+        $(imgEl).hide().removeAttr('src');
         if (videoEl) {
             videoEl.pause();
             videoEl.removeAttribute('src');
@@ -1367,7 +1368,7 @@ $(document).ready(function() {
             }
             try { videoEl.load(); } catch(e) {}
         }
-        $('#mediaViewerImg').attr('src', '');
+        $('#mediaViewerImg').removeAttr('src').hide();
         var alertDiv = document.getElementById('mediaViewerErrorAlert');
         if (alertDiv) $(alertDiv).hide();
         window.currentViewerMediaId = null;

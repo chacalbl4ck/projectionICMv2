@@ -103,15 +103,22 @@ function broadcastCommand(action, payload) {
     // 4. Snapshot leve para OBS / janelas da mesma origem via localStorage
     if (action === 'RELOAD_SLIDES' || action === 'CHANGE_SLIDE' || action === 'BLACKOUT' || action === 'FREEZE' || action === 'COUNTDOWN_STATE') {
         try {
+            var countdownSnapshot = countdownState ? Object.assign({}, countdownState) : null;
+            if (countdownSnapshot) {
+                delete countdownSnapshot.bgImageSrc;
+                delete countdownSnapshot.logoImageSrc;
+            }
             localStorage.setItem('obs_live_sync', JSON.stringify({
                 html: viewSlides,
                 currentSlide: projecaoAtiva,
                 isBlackout: isBlackout,
                 isFrozen: isFrozen,
-                countdown: countdownState,
+                countdown: countdownSnapshot,
                 ts: Date.now()
             }));
-        } catch (e) {}
+        } catch (e) {
+            console.warn("Falha ao salvar obs_live_sync no localStorage:", e);
+        }
     }
 }
 
@@ -331,6 +338,10 @@ function processarMensagemJanela(data) {
         }
         if (action === 'TELAO_READY') {
             updateViewSlides(projecaoAtiva);
+            if (typeof configuracoes !== 'undefined' && configuracoes) {
+                if (typeof changeTheme === 'function') changeTheme();
+                if (typeof changeFontSize === 'function') changeFontSize();
+            }
             if (isBlackout) broadcastCommand('BLACKOUT', true);
             if (isFrozen) broadcastCommand('FREEZE', true);
             if (countdownState && countdownState.active) broadcastCommand('COUNTDOWN_STATE', countdownState);
@@ -358,6 +369,10 @@ function processarMensagemJanela(data) {
             }
         } else {
             updateViewSlides(projecaoAtiva);
+            if (typeof configuracoes !== 'undefined' && configuracoes) {
+                if (typeof changeTheme === 'function') changeTheme();
+                if (typeof changeFontSize === 'function') changeFontSize();
+            }
             if (isBlackout) broadcastCommand('BLACKOUT', true);
             if (isFrozen) broadcastCommand('FREEZE', true);
             if (countdownState && countdownState.active) broadcastCommand('COUNTDOWN_STATE', countdownState);
@@ -532,11 +547,116 @@ var countdownState = {
     theme: 'icm',
     autoDismissSec: 5,
     isComplete: false,
-    startedAt: 0
+    startedAt: 0,
+    bgImageMode: 'default',
+    bgImageSrc: '',
+    logoImageMode: 'default',
+    logoImageSrc: ''
 };
 
 var countdownInterval = null;
 var countdownAutoDismissTimeout = null;
+
+function atualizarPreviewImagensCountdown() {
+    var bgMode = countdownState.bgImageMode || 'default';
+    var logoMode = countdownState.logoImageMode || 'default';
+
+    var bgLabel = $('#cdBgImgStatus');
+    var bgThumb = $('#cdBgImgPreview');
+    if (bgLabel.length) {
+        if (bgMode === 'none') bgLabel.text('Sem imagem de fundo');
+        else if (bgMode === 'custom' && countdownState.bgImageSrc) bgLabel.text('Imagem personalizada');
+        else bgLabel.text('Padrão (Madeira ICM)');
+    }
+    if (bgThumb.length) {
+        if (bgMode === 'none') {
+            bgThumb.hide().removeAttr('src');
+        } else if (bgMode === 'custom' && countdownState.bgImageSrc) {
+            bgThumb.attr('src', countdownState.bgImageSrc).show();
+        } else {
+            bgThumb.attr('src', 'imagens/madeira_bg.jpg').show();
+        }
+    }
+
+    var logoLabel = $('#cdLogoImgStatus');
+    var logoThumb = $('#cdLogoImgPreview');
+    if (logoLabel.length) {
+        if (logoMode === 'none') logoLabel.text('Sem logo exibida');
+        else if (logoMode === 'custom' && countdownState.logoImageSrc) logoLabel.text('Logo personalizada');
+        else logoLabel.text('Padrão (Brasão ICM)');
+    }
+    if (logoThumb.length) {
+        if (logoMode === 'none') {
+            logoThumb.hide().removeAttr('src');
+        } else if (logoMode === 'custom' && countdownState.logoImageSrc) {
+            logoThumb.attr('src', countdownState.logoImageSrc).show();
+        } else {
+            logoThumb.attr('src', 'imagens/fundo-comunicado.png').show();
+        }
+    }
+}
+
+async function salvarPreferenciasVisuaisCountdown() {
+    var prefs = {
+        bgImageMode: countdownState.bgImageMode || 'default',
+        bgImageSrc: countdownState.bgImageSrc || '',
+        logoImageMode: countdownState.logoImageMode || 'default',
+        logoImageSrc: countdownState.logoImageSrc || ''
+    };
+    try {
+        if (typeof MediaDB !== 'undefined' && MediaDB) {
+            await MediaDB.init();
+            await MediaDB.save('countdown_visual_prefs', prefs);
+        }
+    } catch (e) {
+        console.warn("Falha ao salvar imagens da contagem no IndexedDB:", e);
+    }
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('icm_countdown_visual_prefs', JSON.stringify(prefs));
+        }
+    } catch (e) {}
+    atualizarPreviewImagensCountdown();
+}
+
+async function carregarPreferenciasVisuaisCountdown() {
+    var prefs = null;
+    try {
+        if (typeof MediaDB !== 'undefined' && MediaDB) {
+            await MediaDB.init();
+            prefs = await MediaDB.get('countdown_visual_prefs');
+        }
+    } catch (e) {}
+    if (!prefs) {
+        try {
+            if (typeof localStorage !== 'undefined') {
+                var raw = localStorage.getItem('icm_countdown_visual_prefs');
+                if (raw) prefs = JSON.parse(raw);
+            }
+        } catch (e) {}
+    }
+    if (prefs && typeof prefs === 'object') {
+        if (prefs.bgImageMode) countdownState.bgImageMode = prefs.bgImageMode;
+        if (typeof prefs.bgImageSrc === 'string') countdownState.bgImageSrc = prefs.bgImageSrc;
+        if (prefs.logoImageMode) countdownState.logoImageMode = prefs.logoImageMode;
+        if (typeof prefs.logoImageSrc === 'string') countdownState.logoImageSrc = prefs.logoImageSrc;
+    }
+    atualizarPreviewImagensCountdown();
+}
+
+function lerImagemCountdownComoDataUrl(file) {
+    return new Promise(function(resolve, reject) {
+        if (!file) return reject(new Error('Arquivo inválido'));
+        var reader = new FileReader();
+        reader.onload = function(ev) {
+            resolve(ev.target && ev.target.result ? String(ev.target.result) : '');
+        };
+        reader.onerror = function() {
+            reject(new Error('Falha ao ler arquivo de imagem'));
+        };
+        reader.readAsDataURL(file);
+    });
+}
 
 function obterEstadoCountdown() {
     return Object.assign({}, countdownState);
@@ -1205,6 +1325,7 @@ function generateLiveList(activeInfoPreset){
     $.each(projecao, function(i, item) { 
         if(item.type == "s"){
             if (!dados || !dados[item.folderId] || !dados[item.folderId].songs || !dados[item.folderId].songs[item.id]) {
+                console.warn("Louvor órfão ou inválido ignorado na fila de projeção:", item);
                 return; // Ignora item órfão ou inválido
             }
             var parsed = dados[item.folderId].songs[item.id].content.split("\n\n");
@@ -1258,10 +1379,13 @@ function generateLiveList(activeInfoPreset){
         
         if(item.type == "b"){
             $("#projections tbody tr[data-id='"+i+"'] td:first-child").attr("data-goto", f);
-            if (typeof bible !== 'undefined' && bible && bible[item.b] && bible[item.b].chapters && bible[item.b].chapters[item.c]) {
+            var bibleData = (item.version && typeof obterBaseBiblicaPorVersao === 'function')
+                ? (obterBaseBiblicaPorVersao(item.version) || (typeof bible !== 'undefined' ? bible : null))
+                : (typeof bible !== 'undefined' ? bible : null);
+            if (bibleData && bibleData[item.b] && bibleData[item.b].chapters && bibleData[item.b].chapters[item.c]) {
                 for (var vIdx = item.from; vIdx <= item.to; vIdx++) {
-                    var label = bible[item.b].name+" "+(item.c+1)+":"+(vIdx+1);
-                    var scripture = bible[item.b].chapters[item.c][vIdx];
+                    var label = bibleData[item.b].name+" "+(item.c+1)+":"+(vIdx+1)+(item.version ? (" (" + String(item.version).toUpperCase() + ")") : "");
+                    var scripture = bibleData[item.b].chapters[item.c][vIdx];
                     var refverse = "b"+item.b+"c"+item.c+"v"+vIdx;
                     $('#livesongs tbody').append('<tr data-id="'+f+'" class="row-scripture"><td class="scripture-label">'+label+'</td><td class="scripture-text">'+scripture+'</td></tr>');
                     viewSlides+="<section"+getBackgroundForSection(3)+" data-state=\"scriptures "+refverse+"\" data-background-transition=\"none\">\n<style>\n."+refverse+" footer.scripturetitle small:after{ content: \""+label+"\"; }\n."+refverse+" footer.scripturetitle{ display: block; }\n</style>\n<p>"+scripture+"</p>\n</section>\n";
@@ -1433,8 +1557,12 @@ function reloadProjectionList(activeInfoPreset){
                 $('#projections tbody').append('<tr data-id="'+i+'"><td>'+dados[item.folderId].songs[item.id].title + removeBtn + '</td></tr>');
             }
         } else if(item.type == "b"){
-            var bLabel = (typeof bible !== 'undefined' && bible && bible[item.b]) ? bible[item.b].name : "Texto Bíblico";
-            $('#projections tbody').append('<tr data-id="'+i+'"><td>'+bLabel+' '+(item.c+1)+':'+(item.from+1)+'-'+(item.to+1) + removeBtn + '</td></tr>');
+            var bBase = (item.version && typeof obterBaseBiblicaPorVersao === 'function')
+                ? (obterBaseBiblicaPorVersao(item.version) || (typeof bible !== 'undefined' ? bible : null))
+                : (typeof bible !== 'undefined' ? bible : null);
+            var bLabel = (bBase && bBase[item.b]) ? bBase[item.b].name : "Texto Bíblico";
+            var bVerBadge = item.version ? (' <span class="badge badge-info text-uppercase">' + String(item.version).toUpperCase() + '</span>') : '';
+            $('#projections tbody').append('<tr data-id="'+i+'"><td>'+bLabel+' '+(item.c+1)+':'+(item.from+1)+'-'+(item.to+1) + bVerBadge + removeBtn + '</td></tr>');
         } else if(item.type == "i"){
             var mItem = item.mediaItem || (item.folderId >= 0 && dados[item.folderId] && dados[item.folderId].media ? dados[item.folderId].media[item.id] : imagens[item.id]);
             var mName = mItem ? (mItem.name || "Mídia") : "Mídia";
@@ -1615,6 +1743,70 @@ $(document).ready(function() {
 
     $('#livesongs').off('click', '.vid-progress-slider').on('click', '.vid-progress-slider', function(e) {
         e.stopPropagation();
+    });
+
+    if (typeof carregarPreferenciasVisuaisCountdown === 'function') {
+        carregarPreferenciasVisuaisCountdown();
+    }
+
+    $('#cdBgImgInput').off('change').on('change', async function() {
+        var file = this.files && this.files[0];
+        if (!file) return;
+        try {
+            var dataUrl = await lerImagemCountdownComoDataUrl(file);
+            countdownState.bgImageMode = 'custom';
+            countdownState.bgImageSrc = dataUrl;
+            await salvarPreferenciasVisuaisCountdown();
+            if (countdownState.active) sincronizarCountdownTelao(true);
+        } catch (err) {
+            console.error("Erro ao carregar imagem de fundo da contagem:", err);
+        } finally {
+            this.value = '';
+        }
+    });
+
+    $('#cdBgImgRemoveBtn').off('click').on('click', async function() {
+        countdownState.bgImageMode = 'none';
+        countdownState.bgImageSrc = '';
+        await salvarPreferenciasVisuaisCountdown();
+        if (countdownState.active) sincronizarCountdownTelao(true);
+    });
+
+    $('#cdBgImgDefaultBtn').off('click').on('click', async function() {
+        countdownState.bgImageMode = 'default';
+        countdownState.bgImageSrc = '';
+        await salvarPreferenciasVisuaisCountdown();
+        if (countdownState.active) sincronizarCountdownTelao(true);
+    });
+
+    $('#cdLogoImgInput').off('change').on('change', async function() {
+        var file = this.files && this.files[0];
+        if (!file) return;
+        try {
+            var dataUrl = await lerImagemCountdownComoDataUrl(file);
+            countdownState.logoImageMode = 'custom';
+            countdownState.logoImageSrc = dataUrl;
+            await salvarPreferenciasVisuaisCountdown();
+            if (countdownState.active) sincronizarCountdownTelao(true);
+        } catch (err) {
+            console.error("Erro ao carregar logo da contagem:", err);
+        } finally {
+            this.value = '';
+        }
+    });
+
+    $('#cdLogoImgRemoveBtn').off('click').on('click', async function() {
+        countdownState.logoImageMode = 'none';
+        countdownState.logoImageSrc = '';
+        await salvarPreferenciasVisuaisCountdown();
+        if (countdownState.active) sincronizarCountdownTelao(true);
+    });
+
+    $('#cdLogoImgDefaultBtn').off('click').on('click', async function() {
+        countdownState.logoImageMode = 'default';
+        countdownState.logoImageSrc = '';
+        await salvarPreferenciasVisuaisCountdown();
+        if (countdownState.active) sincronizarCountdownTelao(true);
     });
 
     if (typeof atualizarUiCountdown === 'function') {

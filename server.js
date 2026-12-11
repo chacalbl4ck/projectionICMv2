@@ -2,10 +2,179 @@
 // Servidor Local + Ponte Wi-Fi em Tempo Real (Zero Dependências Externas)
 // =====================================================================
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+
+const SYSTEM_VERSION = '2.3';
+const GITHUB_OWNER = 'chacalbl4ck';
+const GITHUB_REPO = 'projectionICMv2';
+const GITHUB_BRANCH = 'main';
+
+// Token fino do GitHub armazenado criptografado (AES-256-CBC) — nunca em texto plano no código
+const EMBEDDED_TOKEN_KEY_B64 = 'koWk4lwjWvDWOWPIMjFOQkqunPUoL6dW33jX855osQA=';
+const EMBEDDED_TOKEN_IV_B64 = 'uI8x2JtIh9sUYWDpsxJDwQ==';
+const EMBEDDED_TOKEN_CIPHER_B64 = 'eX8zEOjP8rM1gaMKmgjhvc4k8OYPvMxNPeHTKk+GGWpvGIeNNWiB0xtR27LgBXPisKcO9S0pxqSw8lPVSzTyYXn6ashgAmz+F9gJQiKE9Iq/s+yUhiGT67cY3JFNiJL6';
+
+function decryptEmbeddedToken() {
+    const key = Buffer.from(EMBEDDED_TOKEN_KEY_B64, 'base64');
+    const iv = Buffer.from(EMBEDDED_TOKEN_IV_B64, 'base64');
+    const cipherBuf = Buffer.from(EMBEDDED_TOKEN_CIPHER_B64, 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
+    let plain = decipher.update(cipherBuf, undefined, 'utf8');
+    plain += decipher.final('utf8');
+    return plain.trim();
+}
+
+function isPreservedUpdatePath(relPath) {
+    const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!clean || clean.includes('..')) return true;
+    const lower = clean.toLowerCase();
+    if (lower === 'data/data.json') return true;
+    if (lower === 'projecao_icm_log.txt') return true;
+    if (lower === '.update_version.json') return true;
+    if (lower === 'server_settings.json') return true;
+    if (lower === 'updater_config.json') return true;
+    if (lower === '.active_port' || lower === '.bundle_version') return true;
+    if (lower.startsWith('.git/') || lower === '.git') return true;
+    return false;
+}
+
+function createSystemLogger(rootDir) {
+    const logPath = path.join(path.resolve(rootDir || __dirname), 'projecao_icm_log.txt');
+    const RETENTION_MS = 5 * 24 * 60 * 60 * 1000;
+
+    function buildHeader(now) {
+        return [
+            '# ===== PROJECAO ICM v' + SYSTEM_VERSION + ' - LOG DO SISTEMA =====',
+            '# LOG_CREATED_AT=' + now.toISOString(),
+            '# RECYCLE_DAYS=5',
+            ''
+        ].join('\n');
+    }
+
+    function recycleIfExpired() {
+        try {
+            const now = new Date();
+            if (!fs.existsSync(logPath)) {
+                fs.writeFileSync(logPath, buildHeader(now), 'utf8');
+                return false;
+            }
+            const stats = fs.statSync(logPath);
+            let createdAtMs = stats.birthtimeMs || stats.mtimeMs || Date.now();
+            try {
+                const fd = fs.openSync(logPath, 'r');
+                const buf = Buffer.alloc(256);
+                const bytes = fs.readSync(fd, buf, 0, 256, 0);
+                fs.closeSync(fd);
+                const head = buf.slice(0, bytes).toString('utf8');
+                const m = head.match(/LOG_CREATED_AT=([^\r\n]+)/);
+                if (m) {
+                    const parsed = Date.parse(m[1].trim());
+                    if (!isNaN(parsed)) createdAtMs = parsed;
+                }
+            } catch (e) {}
+
+            if ((Date.now() - createdAtMs) >= RETENTION_MS) {
+                fs.writeFileSync(logPath, buildHeader(now) + '[' + now.toISOString() + '] [INFO] [LOGGER] Log reciclado automaticamente apos 5 dias.\n', 'utf8');
+                return true;
+            }
+            return false;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function write(level, category, message, details) {
+        try {
+            recycleIfExpired();
+            const ts = new Date().toISOString();
+            const lvl = String(level || 'INFO').toUpperCase();
+            const cat = String(category || 'SYSTEM').toUpperCase();
+            const msg = String(message || '').replace(/\r?\n/g, ' ').trim();
+            const det = details ? (' | ' + String(details).replace(/\r?\n/g, ' ').trim()) : '';
+            fs.appendFileSync(logPath, '[' + ts + '] [' + lvl + '] [' + cat + '] ' + msg + det + '\n', 'utf8');
+        } catch (e) {}
+    }
+
+    return {
+        logPath,
+        recycleIfExpired,
+        write,
+        info: (cat, msg, det) => write('INFO', cat, msg, det),
+        warn: (cat, msg, det) => write('WARN', cat, msg, det),
+        error: (cat, msg, det) => write('ERROR', cat, msg, det)
+    };
+}
+
+function getSettingsFilePath(rootDir) {
+    return path.join(path.resolve(rootDir || __dirname), 'server_settings.json');
+}
+
+function loadServerSettings(rootDir) {
+    const defaults = { port: 3000, pinEnabled: true };
+    try {
+        const p = getSettingsFilePath(rootDir);
+        if (!fs.existsSync(p)) return defaults;
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+        const port = parseInt(parsed.port, 10);
+        return {
+            port: (!isNaN(port) && port >= 1024 && port <= 65535) ? port : 3000,
+            pinEnabled: (typeof parsed.pinEnabled === 'boolean') ? parsed.pinEnabled : true
+        };
+    } catch (e) {
+        return defaults;
+    }
+}
+
+function saveServerSettings(rootDir, settings) {
+    try {
+        const cur = loadServerSettings(rootDir);
+        const port = (settings && typeof settings.port === 'number' && settings.port >= 1024 && settings.port <= 65535)
+            ? Math.floor(settings.port)
+            : cur.port;
+        const pinEnabled = (settings && typeof settings.pinEnabled === 'boolean')
+            ? settings.pinEnabled
+            : cur.pinEnabled;
+        const next = { port, pinEnabled, updatedAt: new Date().toISOString() };
+        fs.writeFileSync(getSettingsFilePath(rootDir), JSON.stringify(next, null, 2), 'utf8');
+        return next;
+    } catch (e) {
+        return null;
+    }
+}
+
+function githubApiRequest(apiPath, token, acceptHeader) {
+    return new Promise((resolve, reject) => {
+        const req = https.request({
+            hostname: 'api.github.com',
+            path: apiPath,
+            method: 'GET',
+            headers: {
+                'User-Agent': 'ProjecaoICM-Updater/' + SYSTEM_VERSION,
+                'Authorization': 'Bearer ' + token,
+                'Accept': acceptHeader || 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28'
+            }
+        }, (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+                const buf = Buffer.concat(chunks);
+                if (res.statusCode >= 200 && res.statusCode < 300) {
+                    resolve({ statusCode: res.statusCode, body: buf });
+                } else {
+                    reject(new Error('GitHub HTTP ' + res.statusCode + ': ' + buf.toString('utf8').slice(0, 200)));
+                }
+            });
+        });
+        req.on('error', reject);
+        req.setTimeout(15000, () => req.destroy(new Error('Timeout na comunicação com o GitHub.')));
+        req.end();
+    });
+}
 
 const MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -90,8 +259,11 @@ function createAppServer(options) {
     const opts = options || {};
     const rootDir = path.resolve(opts.rootDir || __dirname);
     const rootPrefix = rootDir.endsWith(path.sep) ? rootDir : rootDir + path.sep;
+    const sysLogger = opts.logger || createSystemLogger(rootDir);
+    const persistedSettings = loadServerSettings(rootDir);
 
-    let pinEnabled = (typeof opts.pinEnabled === 'boolean') ? opts.pinEnabled : true;
+    let pinEnabled = (typeof opts.pinEnabled === 'boolean') ? opts.pinEnabled : persistedSettings.pinEnabled;
+    let configuredPort = parseInt(opts.port || persistedSettings.port || 3000, 10) || 3000;
     let accessPin = opts.pin ? String(opts.pin) : String(crypto.randomInt(1000, 10000));
 
     const hostClients = new Set();
@@ -151,6 +323,7 @@ function createAppServer(options) {
     function serveStaticFile(req, res, pathname) {
         let reqPath = decodeURIComponent(pathname || '/');
         if (reqPath === '/') reqPath = '/index.html';
+        if (reqPath.toLowerCase() === '/favicon.ico') reqPath = '/imagens/ProjecaoICM.ico';
 
         const resolved = path.resolve(rootDir, '.' + reqPath);
         if (resolved !== rootDir && !resolved.startsWith(rootPrefix)) {
@@ -161,8 +334,8 @@ function createAppServer(options) {
 
         const rel = path.relative(rootDir, resolved);
         const baseName = path.basename(resolved).toLowerCase();
-        // Protege scripts de servidor/lote e arquivos ocultos (.git, etc.)
-        if (rel.startsWith('..') || baseName.startsWith('.') || baseName === 'server.js' || baseName === 'iniciar_com_wifi.bat') {
+        // Protege scripts de servidor/lote, configurações sensíveis, logs e arquivos ocultos (.git, etc.)
+        if (rel.startsWith('..') || baseName.startsWith('.') || baseName === 'server.js' || baseName === 'iniciar_com_wifi.bat' || baseName === 'server_settings.json' || baseName === 'updater_config.json' || baseName === 'projecao_icm_log.txt') {
             res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
             res.end('Acesso restrito');
             return;
@@ -170,6 +343,7 @@ function createAppServer(options) {
 
         fs.stat(resolved, (err, stats) => {
             if (err || !stats.isFile()) {
+                if (sysLogger) sysLogger.warn('HTTP', 'Arquivo estático não encontrado (404)', reqPath);
                 res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
                 res.end('Arquivo não encontrado');
                 return;
@@ -229,7 +403,7 @@ function createAppServer(options) {
             });
         }
 
-        // Configurar / Regenerar PIN pelo painel local
+        // Configurar / Regenerar PIN pelo painel local (com persistência em server_settings.json)
         if (pathname === '/api/pin' && req.method === 'POST') {
             if (!isLocalHost) {
                 return sendJson(res, 403, { ok: false, error: 'Apenas o operador local pode alterar o PIN.' });
@@ -238,6 +412,8 @@ function createAppServer(options) {
                 const body = await readJsonBody(req, 4096);
                 if (typeof body.pinEnabled === 'boolean') {
                     pinEnabled = body.pinEnabled;
+                    saveServerSettings(rootDir, { port: configuredPort, pinEnabled });
+                    if (sysLogger) sysLogger.info('AUTH', 'Estado do PIN Wi-Fi alterado', 'pinEnabled=' + pinEnabled);
                 }
                 if (body.regenerate) {
                     accessPin = String(crypto.randomInt(1000, 10000));
@@ -248,6 +424,109 @@ function createAppServer(options) {
                 return sendJson(res, 200, { ok: true, pin: accessPin, pinEnabled });
             } catch (e) {
                 return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+            }
+        }
+
+        // Consultar / Salvar configurações persistentes do servidor (porta e PIN)
+        if (pathname === '/api/server-settings') {
+            if (!isLocalHost) {
+                return sendJson(res, 403, { ok: false, error: 'Acesso permitido apenas no computador local.' });
+            }
+            if (req.method === 'GET') {
+                return sendJson(res, 200, { ok: true, settings: loadServerSettings(rootDir) });
+            }
+            if (req.method === 'POST') {
+                try {
+                    const body = await readJsonBody(req, 4096);
+                    const nextPort = body.port !== undefined ? parseInt(body.port, 10) : configuredPort;
+                    if (isNaN(nextPort) || nextPort < 1024 || nextPort > 65535) {
+                        return sendJson(res, 400, { ok: false, error: 'Porta inválida (use entre 1024 e 65535).' });
+                    }
+                    const nextPinEnabled = (typeof body.pinEnabled === 'boolean') ? body.pinEnabled : pinEnabled;
+                    pinEnabled = nextPinEnabled;
+                    configuredPort = nextPort;
+                    const saved = saveServerSettings(rootDir, { port: configuredPort, pinEnabled });
+                    notificarStatusParaHost();
+                    return sendJson(res, 200, { ok: true, settings: saved });
+                } catch (e) {
+                    return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+                }
+            }
+        }
+
+        // Registra eventos e erros vindos do frontend no projecao_icm_log.txt (com reciclagem de 5 dias)
+        if (pathname === '/api/log' && req.method === 'POST') {
+            if (!isLocalHost && !isRemoteAuthorized(req, parsedUrl)) {
+                return sendJson(res, 401, { ok: false, error: 'Não autorizado.' });
+            }
+            try {
+                const body = await readJsonBody(req, 32768);
+                if (sysLogger) {
+                    sysLogger.write(body.level || 'INFO', body.category || 'CLIENT', body.message || '', body.details || '');
+                }
+                return sendJson(res, 200, { ok: true });
+            } catch (e) {
+                return sendJson(res, 400, { ok: false, error: 'Log inválido.' });
+            }
+        }
+
+        // Verificação e aplicação de atualização pelo servidor via GitHub API (preserva data/data.json)
+        if (pathname === '/api/update/check' && req.method === 'GET') {
+            if (!isLocalHost) {
+                return sendJson(res, 403, { ok: false, error: 'Apenas o servidor local pode checar atualizações.' });
+            }
+            try {
+                const token = decryptEmbeddedToken();
+                const commitResp = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/commits/' + GITHUB_BRANCH, token);
+                const commit = JSON.parse(commitResp.body.toString('utf8'));
+                const metaPath = path.join(rootDir, '.update_version.json');
+                let localSha = '';
+                try {
+                    if (fs.existsSync(metaPath)) localSha = JSON.parse(fs.readFileSync(metaPath, 'utf8')).sha || '';
+                } catch (e) {}
+                return sendJson(res, 200, {
+                    ok: true,
+                    localSha,
+                    remoteSha: commit.sha || '',
+                    updateAvailable: !localSha || localSha !== commit.sha,
+                    message: (commit.commit && commit.commit.message) || '',
+                    date: (commit.commit && commit.commit.committer && commit.commit.committer.date) || ''
+                });
+            } catch (err) {
+                if (sysLogger) sysLogger.error('UPDATER', 'Erro ao verificar atualizações', err.message);
+                return sendJson(res, 500, { ok: false, error: err.message });
+            }
+        }
+
+        if (pathname === '/api/update/apply' && req.method === 'POST') {
+            if (!isLocalHost) {
+                return sendJson(res, 403, { ok: false, error: 'Apenas o servidor local pode aplicar atualizações.' });
+            }
+            try {
+                const token = decryptEmbeddedToken();
+                const commitResp = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/commits/' + GITHUB_BRANCH, token);
+                const commit = JSON.parse(commitResp.body.toString('utf8'));
+                const remoteSha = commit.sha;
+                const treeResp = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/git/trees/' + remoteSha + '?recursive=1', token);
+                const tree = JSON.parse(treeResp.body.toString('utf8'));
+                const blobs = (tree.tree || []).filter((item) => item.type === 'blob' && !isPreservedUpdatePath(item.path));
+                let updatedCount = 0;
+                for (let i = 0; i < blobs.length; i++) {
+                    const entry = blobs[i];
+                    const blobResp = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/git/blobs/' + entry.sha, token, 'application/vnd.github.raw');
+                    const dest = path.resolve(rootDir, entry.path);
+                    if (dest.startsWith(rootPrefix)) {
+                        fs.mkdirSync(path.dirname(dest), { recursive: true });
+                        fs.writeFileSync(dest, blobResp.body);
+                        updatedCount++;
+                    }
+                }
+                fs.writeFileSync(path.join(rootDir, '.update_version.json'), JSON.stringify({ sha: remoteSha, updatedAt: new Date().toISOString() }, null, 2), 'utf8');
+                if (sysLogger) sysLogger.info('UPDATER', 'Atualização aplicada via server.js', updatedCount + ' arquivos, sha=' + remoteSha.slice(0, 7));
+                return sendJson(res, 200, { ok: true, updatedFiles: updatedCount, sha: remoteSha });
+            } catch (err) {
+                if (sysLogger) sysLogger.error('UPDATER', 'Erro ao aplicar atualização', err.message);
+                return sendJson(res, 500, { ok: false, error: err.message });
             }
         }
 
@@ -441,35 +720,47 @@ function createAppServer(options) {
 }
 
 function startCliServer(preferredPort) {
-    let port = parseInt(preferredPort || process.env.PORT || '3000', 10);
+    const cliLogger = createSystemLogger(__dirname);
+    cliLogger.recycleIfExpired();
+    const savedSettings = loadServerSettings(__dirname);
+    let port = parseInt(preferredPort || process.env.PORT || savedSettings.port || '3000', 10);
     const maxPort = port + 10;
 
+    process.on('uncaughtException', (err) => {
+        cliLogger.error('PROCESS', 'Exceção não tratada em server.js', err && (err.stack || err.message));
+    });
+    process.on('unhandledRejection', (reason) => {
+        cliLogger.error('PROCESS', 'Promise rejeitada sem tratamento em server.js', String(reason));
+    });
+
     function tentarEscutar(currentPort) {
-        const srv = createAppServer({ port: currentPort });
+        const srv = createAppServer({ port: currentPort, pinEnabled: savedSettings.pinEnabled, logger: cliLogger });
         srv.on('error', (err) => {
             if (err && err.code === 'EADDRINUSE' && currentPort < maxPort) {
                 tentarEscutar(currentPort + 1);
             } else {
+                cliLogger.error('SERVER', 'Erro ao iniciar servidor Wi-Fi', err && err.message);
                 console.error('Erro ao iniciar servidor Wi-Fi:', err);
                 process.exit(1);
             }
         });
         srv.listen(currentPort, '0.0.0.0', () => {
+            cliLogger.info('SERVER', 'Servidor Node HTTP ativo', 'porta=' + currentPort + ', pinEnabled=' + savedSettings.pinEnabled);
             const ips = obterIpsLocais();
             const info = srv.getRemotePin();
             console.log('');
             console.log('==========================================================');
-            console.log(' PROJECAO ICM v2.2.2 - SERVIDOR DE CONTROLE WI-FI ATIVO');
+            console.log(' PROJECAO ICM v' + SYSTEM_VERSION + ' - SERVIDOR DE CONTROLE WI-FI ATIVO');
             console.log('==========================================================');
             console.log(' Painel no PC:       http://localhost:' + currentPort + '/index.html');
             if (ips.length > 0) {
                 ips.forEach((ip) => {
-                    console.log(' Celular (Wi-Fi):    http://' + ip + ':' + currentPort + '/controle.html?pin=' + info.pin);
+                    console.log(' Celular (Wi-Fi):    http://' + ip + ':' + currentPort + '/controle.html' + (info.pinEnabled ? ('?pin=' + info.pin) : ''));
                 });
             } else {
                 console.log(' Celular (Wi-Fi):    http://<IP-DESTE-PC>:' + currentPort + '/controle.html');
             }
-            console.log(' PIN de Acesso:      ' + info.pin);
+            console.log(' PIN de Acesso:      ' + (info.pinEnabled ? info.pin : 'Desativado'));
             console.log('==========================================================');
             console.log(' Mantenha esta janela aberta durante a transmissao.');
             console.log('');
@@ -483,4 +774,14 @@ if (require.main === module) {
     startCliServer();
 }
 
-module.exports = { createAppServer, obterIpsLocais, isLoopbackAddress };
+module.exports = {
+    SYSTEM_VERSION,
+    createAppServer,
+    createSystemLogger,
+    decryptEmbeddedToken,
+    isPreservedUpdatePath,
+    loadServerSettings,
+    saveServerSettings,
+    obterIpsLocais,
+    isLoopbackAddress
+};

@@ -17,9 +17,13 @@ videos/*
 *.bak
 *.log
 *.pdb
+projecao_icm_log.txt
 desktop/*.exe
 .active_port
 .bundle_version
+.update_version.json
+server_settings.json
+updater_config.json
 
 # Dependências locais e metadados de sistema/IDE
 node_modules/

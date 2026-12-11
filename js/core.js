@@ -461,13 +461,20 @@ async function carregaLouvores() {
     xhr.overrideMimeType("application/json");
     xhr.open('GET', 'data/data.json', true);
     xhr.onreadystatechange = function () {
-        if (xhr.readyState == 4 && (xhr.status == "200" || xhr.status == "0")) {
-            if (xhr.responseText && xhr.responseText.trim().length > 0) {
-                atualizaListaArquivos(xhr.responseText);
-                atualizarIndicadorVinculo();
-                marcarAlteracoesPendentes(false, false);
+        if (xhr.readyState == 4) {
+            if (xhr.status == "200" || xhr.status == "0") {
+                if (xhr.responseText && xhr.responseText.trim().length > 0) {
+                    atualizaListaArquivos(xhr.responseText);
+                    atualizarIndicadorVinculo();
+                    marcarAlteracoesPendentes(false, false);
+                }
+            } else {
+                console.error("Fallback XHR de data/data.json falhou com status HTTP:", xhr.status);
             }
         }
+    };
+    xhr.onerror = function () {
+        console.error("Erro de rede no fallback XHR ao carregar data/data.json.");
     };
     xhr.send(null);
 }
@@ -963,7 +970,7 @@ $(document).ready(function() {
         $('#modalNotImplemented > .modal-dialog > .modal-content > .modal-header > h5').html(title);
         var bodyHtml = `
           <div class="p-1">
-            <h5 class="text-warning mb-2"><i class="fas fa-desktop mr-1"></i> Projeção ICM HTML5 <span class="badge badge-warning text-dark ml-1">v2.2.2</span></h5>
+            <h5 class="text-warning mb-2"><i class="fas fa-desktop mr-1"></i> Projeção ICM HTML5 <span class="badge badge-warning text-dark ml-1">v2.3</span></h5>
             <p class="mb-3 text-light">Sistema avançado de projeção e transmissão de louvores, textos bíblicos e avisos para cultos.</p>
 
             <div class="alert alert-warning text-dark p-2 mb-3 small border-0" role="alert">
@@ -972,7 +979,7 @@ $(document).ready(function() {
             </div>
             
             <div class="card bg-secondary text-light p-3 mb-3 border-0">
-              <p class="mb-1 font-weight-bold"><i class="fas fa-code-branch mr-1 text-info"></i> Manutenção e Desenvolvimento (v2.2.2):</p>
+              <p class="mb-1 font-weight-bold"><i class="fas fa-code-branch mr-1 text-info"></i> Manutenção e Desenvolvimento (v2.3):</p>
               <p class="mb-2 text-warning small font-weight-bold"><i class="fas fa-map-marker-alt mr-1"></i> ICM - Leopoldina / MG</p>
               
               <div class="border-top border-dark pt-2 mb-2">

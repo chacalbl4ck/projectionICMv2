@@ -834,38 +834,38 @@ runTest('Estrutura de classes semânticas de versículos em js/modules/projectio
   );
 });
 
-// 13. Validação da Versão 2.2.2 do Sistema em Todos os Componentes
-console.log('\n13) Validação da Versão 2.2.2 em Todos os Componentes:');
+// 13. Validação da Versão 2.3 do Sistema em Todos os Componentes
+console.log('\n13) Validação da Versão 2.3 em Todos os Componentes:');
 
-runTest('Versão 2.2.2 em index.html, js/core.js, server.js e C#', () => {
+runTest('Versão 2.3 em index.html, js/core.js, server.js e C#', () => {
   const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert(indexHtml.includes('v2.2.2'), 'index.html deve conter versão v2.2.2');
-  assert(!indexHtml.includes('v2.2.1'), 'index.html não deve conter versão v2.2.1 residual');
+  assert(indexHtml.includes('v2.3'), 'index.html deve conter versão v2.3');
+  assert(!indexHtml.includes('v2.2.2'), 'index.html não deve conter versão v2.2.2 residual');
 
   const coreJs = fs.readFileSync(path.join(root, 'js', 'core.js'), 'utf8');
-  assert(coreJs.includes('v2.2.2'), 'js/core.js deve conter v2.2.2');
-  assert(!coreJs.includes('v2.2.1'), 'js/core.js não deve conter v2.2.1 residual');
+  assert(coreJs.includes('v2.3'), 'js/core.js deve conter v2.3');
+  assert(!coreJs.includes('v2.2.2'), 'js/core.js não deve conter v2.2.2 residual');
 
   const serverJs = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
-  assert(serverJs.includes('v2.2.2'), 'server.js deve conter v2.2.2');
-  assert(!serverJs.includes('v2.2.1'), 'server.js não deve conter v2.2.1 residual');
+  assert(serverJs.includes("SYSTEM_VERSION = '2.3'"), "server.js SYSTEM_VERSION deve ser '2.3'");
+  assert(!serverJs.includes('v2.2.2'), 'server.js não deve conter v2.2.2 residual');
 
   const csCode = fs.readFileSync(path.join(root, 'desktop', 'ProjecaoICM.cs'), 'utf8');
-  assert(csCode.includes('[assembly: AssemblyVersion("2.2.2.0")]'), 'ProjecaoICM.cs AssemblyVersion deve ser 2.2.2.0');
-  assert(csCode.includes('[assembly: AssemblyFileVersion("2.2.2.0")]'), 'ProjecaoICM.cs AssemblyFileVersion deve ser 2.2.2.0');
-  assert(csCode.includes('BundleVersion = "2.2.2"'), 'ProjecaoICM.cs BundleVersion deve ser 2.2.2');
-  assert(!csCode.includes('2.2.1'), 'ProjecaoICM.cs não deve conter 2.2.1');
+  assert(csCode.includes('[assembly: AssemblyVersion("2.3.0.0")]'), 'ProjecaoICM.cs AssemblyVersion deve ser 2.3.0.0');
+  assert(csCode.includes('[assembly: AssemblyFileVersion("2.3.0.0")]'), 'ProjecaoICM.cs AssemblyFileVersion deve ser 2.3.0.0');
+  assert(csCode.includes('BundleVersion = "2.3"'), 'ProjecaoICM.cs BundleVersion deve ser 2.3');
+  assert(!csCode.includes('2.2.2'), 'ProjecaoICM.cs não deve conter 2.2.2');
 
   const previewCsPath = path.join(root, 'desktop', 'Gerar_Social_Preview.cs');
   if (fs.existsSync(previewCsPath)) {
     const previewCs = fs.readFileSync(previewCsPath, 'utf8');
-    assert(previewCs.includes('2.2.2'), 'Gerar_Social_Preview.cs deve conter 2.2.2');
-    assert(!previewCs.includes('2.2.1'), 'Gerar_Social_Preview.cs não deve conter 2.2.1');
+    assert(previewCs.includes('2.3'), 'Gerar_Social_Preview.cs deve conter 2.3');
+    assert(!previewCs.includes('2.2.2'), 'Gerar_Social_Preview.cs não deve conter 2.2.2');
   }
 
   const workflowYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'build-and-release.yml'), 'utf8');
-  assert(workflowYml.includes("'2.2.2'"), 'build-and-release.yml deve ter fallback 2.2.2');
-  assert(!workflowYml.includes("'2.2.1'"), 'build-and-release.yml não deve ter fallback 2.2.1');
+  assert(workflowYml.includes("'2.3'"), 'build-and-release.yml deve ter fallback 2.3');
+  assert(!workflowYml.includes("'2.2.2'"), 'build-and-release.yml não deve ter fallback 2.2.2');
 });
 
 // 14. Validação da Remoção de Dependências Não Usadas e Otimização de Memória
@@ -1025,6 +1025,80 @@ runTest('Ciclo de Vida e Sincronização em js/modules/projection.js', () => {
   proj.pararCountdown();
   st = proj.obterEstadoCountdown();
   assert(st.active === false, 'Timer deve estar inativo após parada');
+});
+
+// 16. Validação da Projeção de Texto Bíblico no Módulo Mobile
+console.log('\n16) Validação da Projeção de Texto Bíblico no Módulo Mobile:');
+
+runTest('Interface e comando ADD_BIBLE_PASSAGE no controle.html e remote.js', () => {
+  const controleHtml = fs.readFileSync(path.join(root, 'controle.html'), 'utf8');
+  assert(controleHtml.includes('id="rmTabBtnBible"'), 'controle.html deve ter aba Bíblia');
+  assert(controleHtml.includes('id="rmTabBible"'), 'controle.html deve ter painel #rmTabBible');
+  assert(controleHtml.includes('id="rmBibleVersion"'), 'controle.html deve ter seletor de versão ACF/NVI');
+  assert(controleHtml.includes('ADD_BIBLE_PASSAGE'), 'controle.html deve enviar ADD_BIBLE_PASSAGE');
+
+  const remoteJs = fs.readFileSync(path.join(root, 'js', 'modules', 'remote.js'), 'utf8');
+  assert(remoteJs.includes("case 'ADD_BIBLE_PASSAGE':"), 'remote.js deve tratar ADD_BIBLE_PASSAGE');
+  assert(remoteJs.includes('adicionarBibliaRemotaAFila'), 'remote.js deve implementar adicionarBibliaRemotaAFila');
+});
+
+// 17. Validação do Sistema de Log Unificado (projecao_icm_log.txt, reciclagem de 5 dias)
+console.log('\n17) Validação do Sistema de Log Unificado (5 dias):');
+
+runTest('Inclusão do AppLogger e rotas /api/log + reciclagem em server.js', () => {
+  assert(fs.existsSync(path.join(root, 'js', 'modules', 'logger.js')), 'js/modules/logger.js deve existir');
+  ['index.html', 'view.html', 'obs.html', 'controle.html'].forEach((f) => {
+    const html = fs.readFileSync(path.join(root, f), 'utf8');
+    assert(html.includes('js/modules/logger.js'), `${f} deve carregar js/modules/logger.js`);
+  });
+
+  const serverMod = require(path.join(root, 'server.js'));
+  const crypto = require('crypto');
+  const tmpLogDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icm_log_test_'));
+  try {
+    const logger = serverMod.createSystemLogger(tmpLogDir);
+    fs.writeFileSync(
+      logger.LogPath || path.join(tmpLogDir, 'projecao_icm_log.txt'),
+      '# ===== PROJECAO ICM v2.3 =====\n# LOG_CREATED_AT=' + new Date(Date.now() - (6 * 86400 * 1000)).toISOString() + '\n# RECYCLE_DAYS=5\nantigo\n',
+      'utf8'
+    );
+    const recycled = logger.recycleIfExpired();
+    assert(recycled === true, 'Logger de server.js deve reciclar arquivo com mais de 5 dias');
+    const dec = serverMod.decryptEmbeddedToken();
+    const hex = crypto.createHash('sha256').update(dec, 'utf8').digest('hex');
+    assert(hex === 'aee7d9d1c996c96069e8f1920ee67fd462cc81e256779b0a840aaa591cc5d259', 'Token descriptografado deve corresponder ao SHA-256 esperado');
+    assert(serverMod.isPreservedUpdatePath('data/data.json') === true, 'data/data.json deve ser preservado');
+    assert(serverMod.isPreservedUpdatePath('server_settings.json') === true, 'server_settings.json deve ser preservado');
+  } finally {
+    try { fs.rmSync(tmpLogDir, { recursive: true, force: true }); } catch (e) {}
+  }
+});
+
+// 18. Validação de Layout, Imagens da Contagem, Proporção do Preview, Updater e Persistência
+console.log('\n18) Validação de Layout v2.3, Preview, Updater Seguro e Configurações Persistentes:');
+
+runTest('Controles inferiores, imagens da contagem, proporção da prévia e correções de log', () => {
+  const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert(indexHtml.includes('id="bottomLiveControlsBar"'), 'index.html deve ter barra inferior centralizada #bottomLiveControlsBar');
+  assert(indexHtml.includes('id="cdBgImgInput"') && indexHtml.includes('id="cdLogoImgRemoveBtn"'), 'Modal de contagem deve permitir alterar/remover imagens');
+  assert(!indexHtml.includes('<img id="mediaViewerImg" src=""'), '#mediaViewerImg não deve iniciar com src=""');
+  assert(!indexHtml.includes('/api/update/apply'), 'Updater não deve ficar na página de transmissão (index.html)');
+
+  const viewCss = fs.readFileSync(path.join(root, 'css', 'view.css'), 'utf8');
+  assert(viewCss.includes('font-size: 76.8px'), 'view.css deve fixar escala base em px no stage 1920x1080');
+
+  const viewHtml = fs.readFileSync(path.join(root, 'view.html'), 'utf8');
+  assert(viewHtml.includes('size * 19.2'), 'changeFontSize em view.html deve converter para px baseado em 1920px');
+
+  const mediaJs = fs.readFileSync(path.join(root, 'js', 'modules', 'media.js'), 'utf8');
+  assert(mediaJs.includes('item.mediaItem && item.mediaItem.id'), 'obterIdsMidiasEmUso deve proteger mediaItem.id');
+  assert(mediaJs.includes("removeAttr('src')"), 'media.js deve usar removeAttr(src) em vez de string vazia');
+
+  const csCode = fs.readFileSync(path.join(root, 'desktop', 'ProjecaoICM.cs'), 'utf8');
+  assert(!csCode.includes('github_' + 'pat_11'), 'Código-fonte não deve expor PAT em texto plano');
+  assert(csCode.includes('ServerSettingsManager'), 'ProjecaoICM.cs deve persistir porta e estado do PIN');
+  assert(csCode.includes('ApplyPortChange'), 'MainForm deve permitir alterar a porta do servidor');
+  assert(csCode.includes('lblQrHint.Size = new Size(198, 56)'), 'Hint do QR Code deve ter altura 56px sem truncamento');
 });
 
 console.log('\n==================================================');
