@@ -63,3 +63,5 @@
 [2026-12-10 22:48:52.776] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
 [2026-12-10 22:48:56.818] [INFO] [UPDATER] Verificação GitHub concluída | Repo=chacalbl4ck/projectionICMv2 Local=d573901533f7d5f291ef2b78e50b60db5853ae29 Remoto=d573901533f7d5f291ef2b78e50b60db5853ae29
 [2026-12-10 22:49:21.573] [INFO] [SSE] Painel principal (host) desconectado do stream SSE | 127.0.0.1
+[2026-12-10 22:49:55.869] [INFO] [UPDATER] Verificação GitHub concluída | Repo=chacalbl4ck/projectionICMv2 Local=d573901533f7d5f291ef2b78e50b60db5853ae29 Remoto=408b6272588a7e7fef01d351383647dc0239378f
+[2026-12-10 22:50:07.066] [INFO] [DESKTOP] Projeção ICM encerrado normalmente.
