@@ -1,0 +1,65 @@
+# PROJECAO_ICM_LOG_CYCLE_START: 2026-12-11T01:21:52.2013201Z
+================================================================================
+ PROJECAO ICM v2.2.2 - LOG DO SISTEMA (Reciclagem automatica a cada 5 dias)
+ Inicio do ciclo: 2026-12-10 22:21:52.201
+================================================================================
+[2026-12-10 22:21:53.057] [INFO] [DESKTOP] Projeção ICM v2.2.2 iniciado | Pasta do sistema: C:\Users\Caio\Desktop\projeçãoicm\projectionICMv2\
+[2026-12-10 22:21:53.505] [INFO] [HTTP] Servidor HTTP/SSE local iniciado na porta 3000
+[2026-12-10 22:21:54.809] [INFO] [INDEX:LIFECYCLE] Página inicializada (INDEX) | http://localhost:3000/index.html
+[2026-12-10 22:21:54.810] [ERROR] [INDEX:RESOURCE] Falha ao carregar recurso <IMG> | http://localhost:3000/index.html
+[2026-12-10 22:21:55.105] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:21:55.341] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:21:55.808] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:21:55.808] [WARN] [INDEX] Pop-up do telão bloqueado pelo navegador.
+[2026-12-10 22:22:03.996] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:23:14.358] [WARN] [HTTP] Arquivo estático não encontrado (404) | /videos/Já cheguei até aqui – Louvor de perseverança e fé nos momentos difíceis _ ICM.mp4
+[2026-12-10 22:24:01.876] [WARN] [HTTP] Arquivo estático não encontrado (404) | /videos/LOUVOR - Chuva de bênçãos - Igreja Cristã Maranata.mp4
+[2026-12-10 22:24:07.050] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:24:57.503] [WARN] [HTTP] Arquivo estático não encontrado (404) | /videos/LOUVOR - Cidade Eternal - Igreja Cristã Maranata.mp4
+[2026-12-10 22:25:02.655] [WARN] [HTTP] Arquivo estático não encontrado (404) | /favicon.ico
+[2026-12-10 22:25:03.229] [INFO] [OBS:LIFECYCLE] Página inicializada (OBS) | http://localhost:3000/obs.html
+[2026-12-10 22:25:06.195] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:26:10.678] [WARN] [HTTP] Arquivo estático não encontrado (404) | /videos/LOUVOR - Barnabé, homem de Deus - Igreja Cristã Maranata.mp4
+[2026-12-10 22:26:14.199] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:39:28.449] [ERROR] [INDEX:RESOURCE] Falha ao carregar recurso <VIDEO> | blob:http://localhost:3000/88aba35f-93c4-4af2-9ee7-b4232aee3ac4
+[2026-12-10 22:44:17.811] [INFO] [DESKTOP] Projeção ICM encerrado normalmente.
+[2026-12-10 22:44:22.173] [INFO] [DESKTOP] Projeção ICM v2.2.2 iniciado | Pasta do sistema: C:\Users\Caio\Desktop\projeçãoicm\projectionICMv2\
+[2026-12-10 22:44:22.188] [INFO] [HTTP] Servidor HTTP/SSE local iniciado na porta 3000
+[2026-12-10 22:44:22.602] [INFO] [INDEX:LIFECYCLE] Página inicializada (INDEX) | http://localhost:3000/index.html
+[2026-12-10 22:44:22.603] [ERROR] [INDEX:RESOURCE] Falha ao carregar recurso <IMG> | http://localhost:3000/index.html
+[2026-12-10 22:44:22.668] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:44:23.652] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:44:23.652] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:44:23.810] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:44:24.419] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:44:24.786] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:44:33.750] [WARN] [HTTP] Arquivo estático não encontrado (404) | /api/update/check
+[2026-12-10 22:44:33.767] [ERROR] [INDEX:UPDATER] Erro ao consultar /api/update/check | Unexpected token 'A', "Arquivo nã"... is not valid JSON
+[2026-12-10 22:47:08.373] [INFO] [DESKTOP] Projeção ICM encerrado normalmente.
+[2026-12-10 22:48:25.109] [INFO] [DESKTOP] Projeção ICM v2.2.2 iniciado | Pasta do sistema: C:\Users\Caio\Desktop\projeçãoicm\projectionICMv2\
+[2026-12-10 22:48:25.133] [INFO] [HTTP] Servidor HTTP/SSE local iniciado na porta 3000
+[2026-12-10 22:48:25.547] [INFO] [INDEX:LIFECYCLE] Página inicializada (INDEX) | http://localhost:3000/index.html
+[2026-12-10 22:48:25.548] [ERROR] [INDEX:RESOURCE] Falha ao carregar recurso <IMG> | http://localhost:3000/index.html
+[2026-12-10 22:48:25.590] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:48:26.578] [INFO] [VIEW:LIFECYCLE] Página inicializada (VIEW) | http://localhost:3000/view.html
+[2026-12-10 22:48:26.580] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:48:26.699] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:48:26.699] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:48:27.772] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:48:27.790] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:48:30.154] [INFO] [UPDATER] Verificação GitHub concluída | Repo=chacalbl4ck/projectionICMv2 Local= Remoto=d573901533f7d5f291ef2b78e50b60db5853ae29
+[2026-12-10 22:48:39.411] [INFO] [UPDATER] Verificação GitHub concluída | Repo=chacalbl4ck/projectionICMv2 Local= Remoto=d573901533f7d5f291ef2b78e50b60db5853ae29
+[2026-12-10 22:48:42.123] [INFO] [UPDATER] Arquivos atualizados com sucesso (data.json preservado) | Arquivos=83, ExeStaged=True, Commit=d573901533f7d5f291ef2b78e50b60db5853ae29
+[2026-12-10 22:48:42.172] [INFO] [UPDATER] Reinício do sistema agendado após atualização
+[2026-12-10 22:48:42.187] [INFO] [DESKTOP] Projeção ICM encerrado normalmente.
+[2026-12-10 22:48:51.004] [INFO] [DESKTOP] Projeção ICM v2.2.2 iniciado | Pasta do sistema: C:\Users\Caio\Desktop\projeçãoicm\projectionICMv2\
+[2026-12-10 22:48:51.020] [INFO] [HTTP] Servidor HTTP/SSE local iniciado na porta 3000
+[2026-12-10 22:48:51.350] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:48:51.352] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:48:51.358] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:48:51.563] [INFO] [SSE] Painel principal (host) conectado ao stream SSE | 127.0.0.1
+[2026-12-10 22:48:52.776] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:48:52.776] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:48:52.776] [INFO] [INDEX:REMOTE] Conexão SSE do host aberta
+[2026-12-10 22:48:56.818] [INFO] [UPDATER] Verificação GitHub concluída | Repo=chacalbl4ck/projectionICMv2 Local=d573901533f7d5f291ef2b78e50b60db5853ae29 Remoto=d573901533f7d5f291ef2b78e50b60db5853ae29
+[2026-12-10 22:49:21.573] [INFO] [SSE] Painel principal (host) desconectado do stream SSE | 127.0.0.1
